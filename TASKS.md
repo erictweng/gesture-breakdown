@@ -8,10 +8,12 @@
 - [x] Harness (`replay`, scene stand-in) + self-tests incl. deliberately broken runs — agent
 - [x] Headless smoke with a fake webcam (`npm run smoke`) — agent
 - [x] `docs/M0.md` walkthrough + 3 check questions — agent
-- [ ] Open the preview on the MacBook in Chrome, allow the camera, confirm ≥24 fps — **Eric**
-- [ ] Record all 12 clips on `/record.html` — **Eric**
+- [x] Open the preview on the MacBook in Chrome, allow the camera, confirm ≥24 fps — **Eric**
+- [x] Record all 12 clips on `/record.html` (first pass; 7 kept) — **Eric**
+- [ ] Retake 01, 07, 09, 11, 12 — **Eric**
 - [ ] Answer the 3 check questions in `docs/M0.md` — **Eric**
-- [ ] Commit the recorded clips (`test/clips/*.json`) to the M0 PR — agent, after Eric records
+- [x] Review + commit the 7 good clips — agent
+- [ ] Review + commit the 5 retakes — agent
 
 ## M1: cursor + select + start whole (agent)
 - [ ] Cursor mapping + One Euro smoothing, dwell ring

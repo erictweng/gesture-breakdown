@@ -33,7 +33,7 @@ function showClip() {
   $("proves").textContent = current.proves;
   $("scene").textContent = current.scene.state === "whole" ? "Pretend the box is the WHOLE object." : "Pretend the box is the object, already TAKEN APART.";
   const ol = $("steps"); ol.innerHTML = "";
-  for (const s of current.steps) { const li = document.createElement("li"); li.textContent = s; ol.append(li); }
+  for (const s of current.steps) { const li = document.createElement("li"); li.textContent = `${s.at.toFixed(1)} s · ${s.text}`; ol.append(li); }
   $("record").textContent = recorded.has(current.name) ? "Retake (Space)" : "Record (Space)";
 }
 
@@ -79,12 +79,18 @@ async function main() {
     if (phase.kind === "countdown") {
       const left = Math.ceil((phase.until - now) / 1000);
       big.textContent = left > 0 ? String(left) : "GO"; big.hidden = false;
+      $("now").textContent = `First: ${current.steps[0].text}`; $("now").hidden = false;
       if (now >= phase.until) { const secs = (phase as any).seconds as number; phase = { kind: "recording", start: now, until: now + secs * 1000, frames: [] }; gb.state = "recording"; }
     } else if (phase.kind === "recording") {
       phase.frames.push({ t: Math.round((now - phase.start) * 10) / 10, hands }); gb.frames = phase.frames.length;
       big.textContent = "● REC"; big.hidden = false;
+      const el = (now - phase.start) / 1000;
+      const k = current.steps.reduce((acc, s, i) => (s.at <= el ? i : acc), 0);
+      $("now").textContent = current.steps[k].text; $("now").hidden = false;
+      [...$("steps").children].forEach((li, i) => li.classList.toggle("cur", i === k));
       $("bar").style.width = `${Math.min(100, ((now - phase.start) / (phase.until - phase.start)) * 100)}%`;
-      if (now >= phase.until) { const frames = phase.frames; phase = { kind: "idle" }; gb.state = "saving"; big.hidden = true; $("bar").style.width = "0";
+      if (now >= phase.until) { const frames = phase.frames; phase = { kind: "idle" }; gb.state = "saving"; big.hidden = true; $("now").hidden = true;
+        [...$("steps").children].forEach((li) => li.classList.remove("cur")); $("bar").style.width = "0";
         save(frames).finally(() => { gb.state = "ready"; }); }
     } else big.hidden = true;
   });

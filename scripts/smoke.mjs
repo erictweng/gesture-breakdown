@@ -12,11 +12,13 @@ const Y4M = resolve(".smoke/hands.y4m"), CLIPS = resolve(".smoke/clips");
 if (!existsSync(Y4M)) { console.error("missing .smoke/hands.y4m (see docs/M0.md → smoke test)"); process.exit(1); }
 rmSync(CLIPS, { recursive: true, force: true }); mkdirSync(CLIPS, { recursive: true });
 
-const server = spawn("npx", ["vite", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort"], { env: { ...process.env, CLIPS_DIR: CLIPS }, stdio: "pipe" });
+const server = spawn("npx", ["vite", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort", "--bypass-lock"], { env: { ...process.env, CLIPS_DIR: CLIPS }, stdio: "pipe" });
+let serverLog = ""; server.stdout.on("data", (d) => { serverLog += d; }); server.stderr.on("data", (d) => { serverLog += d; });
+server.on("exit", (code) => { if (code) console.error(`dev server exited (${code}):\n${serverLog}`); });
 const ok = [], bad = [];
 const pass = (m) => { ok.push(m); console.log("PASS", m); }, fail = (m) => { bad.push(m); console.log("FAIL", m); };
 try {
-  for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE)).ok) break; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 200)); }
+  for (let i = 0; i < 150; i++) { try { if ((await fetch(BASE)).ok) break; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 200)); }
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: [
     "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${Y4M}`,
     "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", `--user-data-dir=${resolve(".smoke/chrome")}`] });

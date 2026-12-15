@@ -17,8 +17,9 @@ export class HandTracker {
     const raw = res.landmarks.map((lms, k) => {
       const cat = (res.handedness ?? [])[k]?.[0];
       const landmarks = lms.map((p) => ({ x: round(1 - p.x), y: round(p.y), z: round(p.z) }));
-      // MediaPipe labels assume a mirrored image; we give it the raw camera image, so flip the label too.
-      const handedness: "Left" | "Right" = cat?.categoryName === "Left" ? "Right" : "Left";
+      // MediaPipe's label already names the person's own hand for a raw (unmirrored) webcam frame. Checked on Eric's
+      // M0 clips: his right hand (right side of the mirrored view) comes back "Right". Don't flip it.
+      const handedness: "Left" | "Right" = cat?.categoryName === "Left" ? "Left" : "Right";
       return { landmarks, handedness, score: cat?.score ?? 0 };
     }).filter((h) => h.score >= MIN_SCORE);
 
