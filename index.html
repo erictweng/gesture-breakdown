@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gesture Breakdown — preview</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <header>
+    <strong>Gesture Breakdown</strong> <span class="muted">M0 · hand tracking preview</span>
+    <nav><a href="/record.html">Record test clips →</a></nav>
+  </header>
+  <main class="stage">
+    <video id="video" hidden></video>
+    <canvas id="view"></canvas>
+    <div class="chips"><span id="fps" class="chip">– fps</span><span id="count" class="chip">0 hands</span><span id="lost" class="chip bad" hidden>hand lost</span></div>
+    <p id="status" class="status"></p>
+  </main>
+  <footer class="muted">Camera frames stay in this browser tab. Nothing is uploaded.</footer>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

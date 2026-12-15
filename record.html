@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gesture Breakdown — record clips</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <header>
+    <strong>Gesture Breakdown</strong> <span class="muted">M0 · record test clips</span>
+    <nav><a href="/">← preview</a></nav>
+  </header>
+  <div class="rec">
+    <aside>
+      <p id="progress" class="muted"></p>
+      <ol id="clips" class="clips"></ol>
+      <p class="muted small">Only hand points are saved (21 dots per hand), never video. Retake any clip as often as you like.</p>
+    </aside>
+    <section>
+      <div class="stage">
+        <video id="video" hidden></video>
+        <canvas id="view"></canvas>
+        <div id="big" class="big" hidden></div>
+        <div id="now" class="now" hidden></div>
+        <div class="barwrap"><div id="bar" class="bar"></div></div>
+      </div>
+      <div class="brief">
+        <h2 id="title"></h2>
+        <p id="proves" class="muted"></p>
+        <p id="scene"></p>
+        <ol id="steps"></ol>
+        <button id="record">Record (Space)</button>
+        <p id="banner" class="banner"></p>
+      </div>
+    </section>
+  </div>
+  <script type="module" src="/src/record.ts"></script>
+</body>
+</html>
