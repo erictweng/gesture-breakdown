@@ -10,10 +10,12 @@
 - [x] `docs/M0.md` walkthrough + 3 check questions — agent
 - [x] Open the preview on the MacBook in Chrome, allow the camera, confirm ≥24 fps — **Eric**
 - [x] Record all 12 clips on `/record.html` (first pass; 7 kept) — **Eric**
-- [ ] Retake 01, 07, 09, 11, 12 — **Eric**
+- [x] Retake 01, 07, 09, 11, 12 — **Eric**
 - [ ] Answer the 3 check questions in `docs/M0.md` — **Eric**
 - [x] Review + commit the 7 good clips — agent
-- [ ] Review + commit the 5 retakes — agent
+- [x] Review + commit the 5 retakes — agent
+- [ ] Decide the "spent shape" rule (clip 07 gap) — **Eric**
+- [ ] Merge PR #1 — **Eric**
 
 ## M1: cursor + select + start whole (agent)
 - [ ] Cursor mapping + One Euro smoothing, dwell ring
