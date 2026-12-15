@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
-    "postinstall": "node scripts/assets.mjs"
+    "postinstall": "node scripts/assets.mjs",
+    "objects": "node scripts/objects.mjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.4.0"

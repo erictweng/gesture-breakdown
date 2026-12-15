@@ -45,5 +45,5 @@ export default defineConfig({
     allowedHosts: ["aiberts-mac-mini.tail276d06.ts.net"],
     hmr: false,
   },
-  build: { rollupOptions: { input: { main: "index.html", record: "record.html" } } },
+  build: { rollupOptions: { input: { main: "index.html", preview: "preview.html", record: "record.html" } } },
 });

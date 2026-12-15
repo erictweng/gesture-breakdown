@@ -5,11 +5,12 @@ import type { Box } from "../clips/script";
 
 export const HAND_COLOURS = ["#ffcf33", "#4fd1ff"] as const;
 
-export function drawFrame(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, hands: HandIn[], opts: {
+export function drawFrame(ctx: CanvasRenderingContext2D, video: HTMLVideoElement | null, hands: HandIn[], opts: {
   boxes?: Box[]; cursors?: Map<number, { x: number; y: number }>; labels?: Map<number, string>;
 } = {}) {
   const { width: W, height: H } = ctx.canvas;
-  ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1); ctx.drawImage(video, 0, 0, W, H); ctx.restore();   // mirror
+  if (video) { ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1); ctx.drawImage(video, 0, 0, W, H); ctx.restore(); }   // mirror
+  else { ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H); }   // replaying a recorded clip: no video, dots only
   ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.fillRect(0, 0, W, H);
   for (const b of opts.boxes ?? []) {
     ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.setLineDash([10, 8]); ctx.lineWidth = 3;

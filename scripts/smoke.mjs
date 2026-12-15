@@ -25,7 +25,7 @@ try {
   const page = await browser.newPage(); await page.setViewport({ width: 1280, height: 860 });
   const errors = []; page.on("pageerror", (e) => errors.push(String(e)));
 
-  await page.goto(BASE + "/", { waitUntil: "load" });
+  await page.goto(BASE + "/preview.html", { waitUntil: "load" });
   await page.waitForFunction(() => window.__gb?.frames > 150 || window.__gb?.state.startsWith("camera") || window.__gb?.state === "error", { timeout: 90000 });
   const g = await page.evaluate(() => window.__gb);
   g.state === "tracking" ? pass(`preview tracking (${g.delegate}), ${g.fps} detections/s on this Mac mini`) : fail(`preview state ${g.state} ${g.error}`);
@@ -50,6 +50,25 @@ try {
   junk.status === 400 ? pass("server refuses unknown clip names") : fail(`junk POST returned ${junk.status}`);
   const malformed = await fetch(BASE + "/api/clips/02-point-pass", { method: "POST", body: JSON.stringify({ format: "x" }) });
   malformed.status === 400 ? pass("server refuses malformed clips") : fail(`malformed POST returned ${malformed.status}`);
+
+  // M1: the app, driven by recorded clips (deterministic, no camera needed)
+  if (existsSync("public/objects/index.json") && existsSync("test/clips/01-point-select.json")) {
+    const name = JSON.parse(readFileSync("public/objects/index.json", "utf8")).objects.find((o) => o.id === "nintendo-game-boy").name;
+    await page.goto(BASE + "/?clip=01-point-select", { waitUntil: "load" });
+    await page.waitForFunction(() => window.__gb?.clipDone || window.__gb?.state === "error", { timeout: 90000 });
+    const a = await page.evaluate(() => window.__gb);
+    const kinds = a.events.map((e) => e.type + (e.target ? `:${e.target}` : "")).join(", ");
+    kinds === "select:object, clear" ? pass(`app: clip 01 → [${kinds}]`) : fail(`app: clip 01 gave [${kinds}] (${a.error})`);
+    await page.goto(BASE + "/?clip=01-point-select&loop=1", { waitUntil: "load" });
+    await page.waitForFunction(() => window.__gb?.hover?.part === "object", { timeout: 90000 });
+    const h = await page.evaluate(() => window.__gb.hover);
+    h.title === name ? pass(`app: selecting highlights the whole object and names it ("${h.title}")`) : fail(`app: card says "${h.title}", want "${name}"`);
+    await page.screenshot({ path: ".smoke/app-select.png" });
+    await page.goto(BASE + "/?clip=10-zoom-reset", { waitUntil: "load" });
+    await page.waitForFunction(() => window.__gb?.clipDone || window.__gb?.state === "error", { timeout: 90000 });
+    const n = await page.evaluate(() => window.__gb.events.filter((e) => e.type === "select").length);
+    n === 0 ? pass("app: a hand held beside the object (clip 10) selects nothing") : fail(`app: clip 10 selected ${n} time(s)`);
+  } else fail("app checks skipped: run `npm run objects` first");
 
   errors.length ? fail(`page errors: ${errors.join(" | ")}`) : pass("no page errors");
   await browser.close();

@@ -87,6 +87,10 @@ pass on the recorded clips.
 - Shape change: start shape held ≥0.3 s over target; change completes ≤0.6 s; else no command — Eric.
 - Cooldown: 1 s after any command, no shape-change command fires — Eric. (Kills reassemble→re-explode.)
 - Zoom reset: open palm held 1 s, cursor off the object — Eric. (Kills explode→reset.)
+- **Spent shape:** the shape that finishes a command can't start the next one. After a reassemble the fist is spent;
+  the hand must show another shape (or leave view) and make a fresh fist before a disassemble can start. Same for the
+  palm after a disassemble. Shape changes only; zoom reset is unaffected — Eric (2026-12-15, after clip 07 showed a
+  natural ~1 s hold-then-relax outlasting the 1 s cooldown).
 - Two hands: each gets its own cursor; either can act. The hand that starts a gesture first is **active**; the other's
   gestures are ignored until the active gesture ends or the active hand is lost >0.5 s — Eric (R3 Q4, R4 Q1a).
 - Hand lost <0.5 s: cursor freezes, gesture state kept. >0.5 s: half-done gesture cancelled — Eric (R3 Q4a).
@@ -122,7 +126,12 @@ No persistent data. In-memory only: per-hand track (id, last landmarks, gesture,
   runtime CDN dependency for the public link) [agent]. Free, Apache-2.0.
 - `getUserMedia` needs HTTPS: Eric tests on his MacBook via the Mac mini's Tailscale HTTPS link (M0–M4); public static
   host at M5 (GitHub Pages or Vercel, decided at M5) [agent].
-- Artifact Renderer (`erictweng/artifact-renderer`): breakdown format + 9 library objects.
+- Artifact Renderer (`erictweng/artifact-renderer`): breakdown format + 9 library objects, each page in an iframe
+  (`/objects/<id>/index.html?live=1&whole=1`). Driven only by messages (added in renderer PR, M1): `pick {x,y,req}` →
+  `picked {req,part}`, `highlight {part}` → `hover {part,detail}`, `together {value}` → `together {value}` when settled.
+  `?whole=1` = starts whole, and while whole a pick returns `"object"`. Plain live pages are unchanged.
+- Camera → stage: the reachable box x 0.15–0.85, y 0.08–0.72 of the mirrored camera maps onto the whole stage (a
+  pointing fingertip sits high in the frame) [agent, M1; tune live].
 
 ## Non-functional requirements
 - ≥24 fps tracking + render on Eric's MacBook; command latency (shape change complete → scene reacts) <150 ms [agent].
@@ -169,12 +178,15 @@ sub-parts by gesture).
 - Mouse fallback — Eric (R4 Q5a)
 - Name stays "Gesture Breakdown" — [agent] (not answered; rename any time)
 - Object switching via on-screen picker — [agent] (gap found while writing the spec)
+- Spent-shape rule — Eric (option a, after the clip 07 review)
+- Renderer loaded by a pinned-commit build script, not an npm git dependency — [agent] (private repo, heavy dev deps)
 - All [agent] edge-case behaviours above — [agent]
 
 ## Open questions / parked
 - Repo public at M5 for the portfolio? → decide at M5.
 - Public host (GitHub Pages vs Vercel) → decide at M5.
-- How the renderer scene is loaded (git dep vs vendored build) → decide in M1.
+- ~~How the renderer scene is loaded~~ → decided in M1: `npm run objects` builds the 9 pages from the renderer at the
+  commit pinned in `renderer.lock.json` (clone into `.renderer/`), output gitignored [agent].
 
 ## Risks
 1. **Processor conflicts:** three commands share palm/fist shapes; the timing rules are the mitigation and the conflict

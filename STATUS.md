@@ -1,7 +1,7 @@
 # Status
 
-**2026-12-15: M0 PR #1 complete, all 12 clips reviewed and committed. Waiting on Eric: merge + one spec decision.**
+**2026-12-15: M1 built (PR), renderer PR open. M0 merged.** Spent-shape rule locked (Eric: a).
 
-- Spec decision: "spent shape" rule (clip 07: relaxing ~1 s after reassemble would otherwise fire disassemble).
-- `npm test`: 7/7 harness; clips 02, 05, 12 pass on the placeholder; 9 fail until M2 (expected).
-- Next: M1 (agent) and M2 (Eric).
+- App at `/`: whole object, hand cursor, 0.3 s point → highlight + name card, object picker. `?clip=` replays clips.
+- `npm test` 12/12 unit + harness (clip tests red until M2); `npm run smoke` 10/10.
+- Next: Eric merges the renderer PR (agent re-pins), tries `/` live, merges M1; M2 (Eric) can start any time.
