@@ -1,0 +1,27 @@
+:root { color-scheme: dark; --bg: #111214; --fg: #eceae4; --muted: #8b8a86; --line: #2a2b2f; --accent: #ffcf33; --bad: #ff6b5b; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, sans-serif; }
+header { display: flex; gap: 12px; align-items: baseline; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+header nav { margin-left: auto; }
+a { color: var(--accent); }
+footer { padding: 10px 18px; }
+.muted { color: var(--muted); } .small { font-size: 13px; }
+.stage { position: relative; max-width: 1100px; margin: 16px auto; }
+canvas { width: 100%; display: block; border-radius: 10px; background: #000; aspect-ratio: 16 / 9; }
+.chips { position: absolute; top: 12px; left: 12px; display: flex; gap: 8px; }
+.chip { background: rgba(0,0,0,.65); padding: 4px 10px; border-radius: 99px; font-variant-numeric: tabular-nums; }
+.chip.bad, .status.bad { color: var(--bad); }
+.status { text-align: center; font-size: 18px; }
+.rec { display: grid; grid-template-columns: 260px 1fr; gap: 18px; padding: 0 18px; }
+.clips { list-style: none; padding: 0; margin: 0; }
+.clips li { display: flex; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.clips li:hover { background: #1b1c1f; } .clips li.on { background: #24252a; outline: 1px solid var(--accent); }
+.clips .tick { width: 22px; text-align: center; color: var(--muted); } .clips li.done .tick { color: #5be37d; }
+.clips em { color: var(--accent); font-style: normal; font-size: 12px; }
+.brief { max-width: 1100px; margin: 0 auto 30px; }
+.brief h2 { margin: 6px 0 2px; } .brief ol li { margin: 4px 0; font-size: 17px; }
+button { background: var(--accent); color: #111; border: 0; border-radius: 8px; padding: 10px 18px; font: 600 16px system-ui; cursor: pointer; }
+.banner { min-height: 1.4em; }
+.big { position: absolute; inset: 0; display: grid; place-items: center; font: 800 96px system-ui; color: #fff; text-shadow: 0 2px 20px #000; pointer-events: none; }
+.barwrap { height: 6px; background: var(--line); border-radius: 3px; margin-top: 6px; } .bar { height: 100%; width: 0; background: var(--bad); border-radius: 3px; }
