@@ -1,0 +1,186 @@
+# Gesture Breakdown — Spec
+
+Locked 2026-12-15 after a 4-round interview (thread `1582515182951997482`). Branched from AI Monitor Mount.
+Raw answers per round: `docs/interview-log.md`. Marks: **Eric** = his answer, **[agent]** = my call (override any).
+
+## Pitch & problem
+> create landmarks on hands using a landmark model, and then we need a gesture processor to process specific gesture.
+> The gestures do specific commands. Like if I do a point finger and I make contact with an object on screen, I select
+> that object. If I use two fingers and spread the object outwide, it magnifies. If I use a fist and make contact with
+> an object and expand my fist into a palm, the object disassembles. We'll be using the Artifact Renderer to break down
+> 3d models. — Eric
+
+One sentence: take a Game Boy apart with your bare hands in a browser tab — webcam hand tracking drives the Artifact
+Renderer's exploded-parts view.
+
+Honest claim for v1: a single webcam, no depth sensing. "Contact" = an on-screen cursor hovering over the object.
+
+## Goals / Non-goals
+Goals
+- Portfolio demo for the job hunt (30 s video, then a public try-it link) — Eric.
+- Learning project: Eric writes the gesture processor; agent builds and teaches everything else — Eric.
+- Finish ASAP; no fixed dates — Eric.
+
+Non-goals (v1)
+- Rotate gesture (object auto-turns slowly; rotate is v2) — Eric.
+- Arbitrary GLB/GLTF models (renderer library only) — Eric.
+- Running on the Mac mini (it has no camera) or a Python/socket bridge — Eric.
+- Switching objects by gesture [agent] (see Core flow 6).
+- Accounts, analytics, any upload of camera frames [agent].
+
+## Users & permissions
+- v1 user: Eric on his MacBook (recording the demo). M5: anyone with the public link, using their own webcam.
+- No accounts, no auth, nothing stored server-side. Camera frames never leave the browser [agent].
+
+## Architecture
+- One web page (browser): webcam → **MediaPipe Tasks Vision Hand Landmarker** (JS, `numHands: 2`) → **gesture
+  processor** (Eric) → command router → Artifact Renderer breakdown scene — Eric (R1 Q2a).
+- Gesture *rules* are ported from AI Monitor Mount's `software/vision/GESTURE_VOCAB.md` (normalise by `hand_scale`,
+  multi-frame evidence, candidate → active → ended). Its Python code is not reused — Eric.
+- New private repo `erictweng/gesture-breakdown` (TypeScript) loads the renderer's breakdown scene. The renderer gets two
+  small additions: **start whole** option and a **zoom hook** — Eric (R4 Q2a). How it's loaded (git dependency pinned
+  to a renderer tag vs vendored build) is decided in M1 [agent].
+- The renderer's existing live API is reused: `pick(x,y)` → part id, `highlight(id)`, `detail(id)`, the together
+  0..1 toggle (`Take it apart / Put it together`). Verified in `formats/breakdown/src/scene.js` 2026-12-15.
+
+### Who builds what — Eric (R2 Q1, R3 Q1)
+- **Eric — gesture processor:** classify each hand per frame (`point`, `fist`, `open_palm`, `pinch`, `none`) and run
+  the state machine (dwell, shape-change windows, cooldown, active-hand arbitration) that emits commands.
+- **Agent — everything else:** camera + MediaPipe, cursor mapping and smoothing (One Euro filter), hit testing,
+  command router, renderer changes (start whole, zoom), corner preview, mouse fallback, test harness + recorded
+  clips, demo video, public deploy. Each agent milestone ships `docs/M<N>.md` (mental model, diagram, where to look),
+  a walkthrough in the thread and 3 check questions — Eric (R3 Q2a).
+
+### Processor contract (draft; frozen in M0) — Eric (R3 Q1a)
+```ts
+type Pt = { x: number; y: number; z: number };            // MediaPipe normalised image coords, already mirrored
+type HandIn = { id: 0 | 1; handedness: "Left" | "Right"; score: number; landmarks: Pt[] /* 21 */ };
+type FrameIn = { t: number /* ms */; hands: HandIn[]; over: Record<number, string | null> }; // id → part/object under that hand's cursor (from last frame)
+type HandOut = { id: 0 | 1; gesture: "point" | "fist" | "open_palm" | "pinch" | "none"; cursor: { x: number; y: number } };
+type Command =
+  | { type: "select"; target: string } | { type: "clear" }
+  | { type: "disassemble" } | { type: "reassemble" }
+  | { type: "zoom"; factor: number; anchor: string } | { type: "zoomReset" };
+interface GestureProcessor { step(frame: FrameIn): { hands: HandOut[]; active: 0 | 1 | null; commands: Command[] } }
+```
+Cursor = index tip for `point`/`pinch`, palm centre for `fist`/`open_palm` — Eric (R1 Q5a). Done = all harness tests
+pass on the recorded clips.
+
+## Core flows
+1. **Open page** → camera permission prompt → corner preview shows mirrored video + skeleton; object (default: Game
+   Boy) sits **whole**, turning slowly — Eric (R2 Q3a, R2 Q4a).
+2. **Select:** point; the cursor holds 0.3 s over the object → object highlights and shows its name. Once apart,
+   pointing at a part for 0.3 s → that part highlights and shows its detail card — Eric (R1 Q5a, R2 Q3a).
+3. **Disassemble:** fist held 0.3 s over the whole object, then open to palm within 0.6 s → object explodes into
+   labelled parts — Eric (R3 Q3a).
+4. **Reassemble:** open palm held 0.3 s over the exploded object, then close to fist within 0.6 s → parts glide home
+   — Eric (R2 Q4a, R3 Q3a).
+5. **Magnify:** pinch (thumb + index) starts over the object or a part; zoom = current thumb–index gap ÷ gap at pinch
+   start, clamped 1×–3×, anchored on what was under the cursor; zoom holds on release. **Reset:** open palm held 1 s
+   *off* the object → back to 1× — Eric (R1 Q4a, R2 Q5a, R3 Q3a).
+6. **Switch object** [agent]: on-screen object picker (mouse / keyboard ←→). Gesture switching is v2.
+7. **No camera / permission denied:** short message + mouse fallback (click selects, buttons take apart / put together
+   / zoom) — Eric (R4 Q5a).
+
+## Timing & arbitration rules (processor acceptance)
+- Contact dwell: 0.3 s over target — Eric.
+- Shape change: start shape held ≥0.3 s over target; change completes ≤0.6 s; else no command — Eric.
+- Cooldown: 1 s after any command, no shape-change command fires — Eric. (Kills reassemble→re-explode.)
+- Zoom reset: open palm held 1 s, cursor off the object — Eric. (Kills explode→reset.)
+- Two hands: each gets its own cursor; either can act. The hand that starts a gesture first is **active**; the other's
+  gestures are ignored until the active gesture ends or the active hand is lost >0.5 s — Eric (R3 Q4, R4 Q1a).
+- Hand lost <0.5 s: cursor freezes, gesture state kept. >0.5 s: half-done gesture cancelled — Eric (R3 Q4a).
+- Disassemble only when whole; reassemble only when apart; commands during the together animation are ignored [agent].
+
+## Data model
+No persistent data. In-memory only: per-hand track (id, last landmarks, gesture, state, timestamps), scene state
+(object id, whole/apart/moving, zoom factor, selection). Test clips: `test/clips/<name>.json` = recorded `FrameIn[]`
+(landmarks only, no video) + `<name>.expect.json` (expected commands with time windows) [agent].
+
+## Screens & states
+- **Main:** renderer scene full window; custom cursor per hand (ring fills during the 0.3 s dwell); corner preview
+  (mirrored camera, skeleton, gesture name, `hand lost` chip) — Eric (R3 Q5a); object picker; zoom badge (`1.8×`).
+- **States:** loading model (spinner + "loading hand model…"), waiting for camera, no hand seen for 3 s (gesture
+  cheat-sheet overlay) [agent], tracking, camera denied/missing (fallback banner), low confidence (`low light` chip) [agent].
+
+## Edge cases & handling
+- Camera denied / no camera / in use by another app → fallback banner + mouse controls (Eric).
+- Hand partly out of frame or score < 0.5 → treated as lost (freeze, then cancel at 0.5 s) [agent].
+- Third hand / other people in frame → MediaPipe tracks max 2; extra hands ignored [agent].
+- Both hands start a gesture the same frame → lower hand id wins [agent].
+- Pinch starts over empty space → no zoom [agent]. Pinch gap collapses to ~0 → zoom clamps at 1×.
+- Pointing at empty space 0.3 s → selection clears [agent].
+- Command arrives mid-animation → ignored, no queue [agent].
+- Fist→palm while already apart / palm→fist while whole → no-op [agent].
+- Low light / jittery landmarks → One Euro smoothing on cursor; `low light` chip when mean score < 0.6 for 1 s [agent].
+- Tab hidden → camera loop paused; resume on focus [agent].
+- Model file fails to load (offline) → error state with retry + mouse fallback [agent].
+- Mirroring: preview and cursor are mirrored so moving your hand right moves the cursor right [agent].
+
+## Integrations & limits
+- MediaPipe Tasks Vision (`@mediapipe/tasks-vision`, `hand_landmarker.task`), GPU delegate, served from the site (no
+  runtime CDN dependency for the public link) [agent]. Free, Apache-2.0.
+- `getUserMedia` needs HTTPS: Eric tests on his MacBook via the Mac mini's Tailscale HTTPS link (M0–M4); public static
+  host at M5 (GitHub Pages or Vercel, decided at M5) [agent].
+- Artifact Renderer (`erictweng/artifact-renderer`): breakdown format + 9 library objects.
+
+## Non-functional requirements
+- ≥24 fps tracking + render on Eric's MacBook; command latency (shape change complete → scene reacts) <150 ms [agent].
+- Privacy: no frames, landmarks or analytics leave the browser [agent].
+- Processor is pure TS, no DOM, so it runs under the test harness in Node [agent].
+
+## MVP scope / v2 backlog
+MVP: everything in Core flows 1–7, video, public link.
+v2: rotate gesture, gesture object switching, downloaded GLB models, both-hands zoom, per-part disassembly (`open`
+sub-parts by gesture).
+
+## Milestones & acceptance criteria — Eric (R4 Q3a)
+- **M0 (agent + Eric):** repo, camera + Hand Landmarker in the browser, corner preview with skeleton, clip recorder page,
+  frozen processor contract + harness. **Eric records ~10 clips** on his MacBook (each gesture, each conflict, two
+  hands, hand lost). ✅ when preview runs ≥24 fps on his MacBook and clips + expected-command files are committed.
+- **M1 (agent):** cursor + smoothing, 0.3 s dwell select via `pick`/`highlight`/`detail`, renderer "start whole" option,
+  placeholder processor (point only). ✅ pointing at the Game Boy for 0.3 s highlights it (live + clip test).
+- **M2 (Eric):** the gesture processor. ✅ every harness test passes, including the conflict clips (reassemble then open
+  → no explode; explode then palm on object → no reset; second hand ignored while first is active).
+- **M3 (agent):** end-to-end wiring: disassemble / reassemble / zoom / reset, renderer zoom hook, mouse fallback,
+  edge-case states. ✅ a scripted run of all clips produces the expected scene states; Eric does the full loop live.
+- **M4 (agent):** 30 s demo video (Eric's real hands, screen recording on his MacBook). ✅ Eric approves the cut.
+- **M5 (agent):** public link. ✅ works in a fresh Chrome profile on another machine; camera-denied path tested.
+
+## Decisions log
+- Portfolio demo + learning project — Eric (R1 Q1)
+- One browser page, MediaPipe JS, port rules not Python — Eric (R1 Q2a)
+- Renderer library objects only — Eric (R1 Q3a)
+- One-hand pinch-then-open magnify — Eric (R1 Q4a)
+- Cursor + 0.3 s dwell = contact — Eric (R1 Q5a)
+- Eric writes processor; agent builds + teaches the rest — Eric (R2 Q1)
+- Video first, public link last — Eric (R2 Q2a)
+- Start whole; select highlights + name; part detail when apart — Eric (R2 Q3a)
+- Palm→fist reassembles; auto-turn; no rotate v1 — Eric (R2 Q4a)
+- Zoom 1×–3×, holds, palm reset — Eric (R2 Q5a)
+- TS interface + clip harness — Eric (R3 Q1a)
+- docs/M<N>.md + walkthrough + 3 questions — Eric (R3 Q2a)
+- 0.3 s / 0.6 s / 1 s cooldown / reset off object — Eric (R3 Q3a)
+- Two hands, either can act — Eric (R3 Q4 free text); first-to-start is active — Eric (R4 Q1a)
+- Corner preview — Eric (R3 Q5a)
+- New repo, renderer gets start-whole + zoom hook — Eric (R4 Q2a)
+- Milestone order M0–M5 — Eric (R4 Q3a)
+- No dates, ASAP — Eric (R4 Q4c)
+- Mouse fallback — Eric (R4 Q5a)
+- Name stays "Gesture Breakdown" — [agent] (not answered; rename any time)
+- Object switching via on-screen picker — [agent] (gap found while writing the spec)
+- All [agent] edge-case behaviours above — [agent]
+
+## Open questions / parked
+- Repo public at M5 for the portfolio? → decide at M5.
+- Public host (GitHub Pages vs Vercel) → decide at M5.
+- How the renderer scene is loaded (git dep vs vendored build) → decide in M1.
+
+## Risks
+1. **Processor conflicts:** three commands share palm/fist shapes; the timing rules are the mitigation and the conflict
+   clips are the proof. Biggest learning value, biggest bug risk.
+2. **No camera on the Mac mini:** the agent can't test live. Everything is tested on recorded clips; live checks need
+   Eric's MacBook over Tailscale.
+3. **Pinch vs point confusion:** pinch is a point with the thumb closing in; needs a normalised gap threshold + hysteresis.
+4. **Lighting / other people's webcams** (M5): tracking quality varies; low-light chip and mouse fallback keep the link usable.
+5. **Renderer coupling:** start-whole and zoom changes land in a shared tool; keep them opt-in so other consumers don't change.
