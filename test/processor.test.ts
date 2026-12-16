@@ -1,6 +1,6 @@
 // Robustness of the processor beyond the 12 recorded clips: the same clips distorted the ways real use distorts them.
 // The thresholds were tuned on these clips, so these tests guard against "only works on exactly those recordings".
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { CLIPS, clipByName, type ClipSpec } from "../src/clips/script";
 import { check, replay, type ClipFile } from "../src/harness/replay";
@@ -14,6 +14,7 @@ const rand = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) % 42
 
 describe("all 12 clips survive real-world distortions", () => {
   for (const spec of CLIPS) {
+    if (!existsSync(new URL(`./clips/${spec.name}.json`, import.meta.url))) { it.todo(`${spec.name}: not recorded yet`); continue; }
     const clip = load(spec.name);
     it(`${spec.name}: hand 25% smaller and 25% bigger (further / closer to the camera)`, () => {
       for (const k of [0.75, 1.25]) {

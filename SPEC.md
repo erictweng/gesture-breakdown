@@ -80,17 +80,20 @@ read as the cursor "teleporting".
    labelled parts — Eric (R3 Q3a).
 4. **Reassemble:** open palm held 0.3 s over the exploded object, then close to fist within 0.6 s → parts glide home
    — Eric (R2 Q4a, R3 Q3a).
-5. **Magnify:** pinch (thumb + index) starts over the object or a part; the zoom follows the gap's movement from the
-   zoom already on screen: spreading zooms in, squeezing zooms out, clamped 1×–3× (at a limit the reference moves
-   with the fingers, so the next squeeze or spread acts at once), anchored on what was under the cursor; zoom holds on
-   release — Eric (2026-12-16: "if I compress with a pinch, then it zooms out and if I expand … it should zoom in";
-   before, a second pinch at 3× could never zoom out). **Reset:** open palm held 1 s
-   *off* the object → back to 1× — Eric (R1 Q4a, R2 Q5a, R3 Q3a).
-5b. **Turn (two hands):** both hands point at the object (both fingertips inside its footprint) for 0.3 s → grabbed;
-   twisting the line between the fingertips like a steering wheel turns the object around its vertical axis
-   (1.5 × the twist) — Eric (2026-12-16: "if left and right cursor are both on the module, I should be able to rotate
-   and turn the module"). The mapping (twist, ×1.5, yaw only) is [agent]. Ends when either hand stops pointing.
-   Mouse mode: drag sideways [agent].
+5. **Magnify + turn (two hands) — Eric (2026-12-16: "two fingers need to make contact on the object and spread
+   apart creates the zoom … to zoom out, both fingers need to pinch inwards … this is to replace our current features
+   … pinching is a little buggy"):** both index fingertips inside the object's footprint for 0.3 s → grabbed. While
+   grabbed, the distance between them is the zoom (from the zoom on screen; spread = in, together = out, 1×–3×; at a
+   limit the reference moves with the fingers), and twisting the line between them turns the object (1.5 × the
+   twist, around the vertical axis) [agent: ×1.5, yaw only]. Ends when either finger stops pointing; the zoom holds
+   (from 0.25 s before the release). Two fingertips on the object never select. **Reset:** open palm held 1 s *off*
+   the object → back to 1×.
+   - **Anchor:** the part selected first by pointing; with nothing selected (or the object whole) the whole object.
+   - **Disintegrate — Eric (2026-12-16):** zooming into a selected part turns every other part to dust ("like
+     Avengers: Endgame"), tied to the zoom: they crumble as you zoom in, fully gone by 1.5×, and rebuild as you zoom
+     out (scrubbable). Dust can't be touched (picks ignore parts more than half gone). Renderer: noise-burn shader on
+     the parts + drifting dust points, `dataset.dissolve` [agent: look].
+   - ~~One-hand thumb–index pinch zoom~~ retired (Eric, 2026-12-16). Clips 09 and 11 now prove it no longer zooms.
 6. **Switch object** [agent]: on-screen object picker (mouse / keyboard ←→). Gesture switching is v2.
 7. **No camera / permission denied:** short message + mouse fallback (click selects, buttons take apart / put together
    / zoom) — Eric (R4 Q5a).
@@ -212,6 +215,8 @@ sub-parts by gesture).
 - Palm→fist reassembles; auto-turn; no rotate v1 — Eric (R2 Q4a); two-hand turn added — Eric (2026-12-16)
 - Pinch zoom follows movement (squeeze = out) — Eric (2026-12-16)
 - AR view: object over the camera, fixed centre, floating look, replaces the page, own milestone M3.5 — Eric (2026-12-16)
+- Zoom = two index fingertips (spread/together), twist still turns; anchor = selected part; others disintegrate, tied
+  to the zoom (gone by 1.5×); one-hand pinch retired — Eric (2026-12-16)
 - Zoom 1×–3×, holds, palm reset — Eric (R2 Q5a)
 - TS interface + clip harness — Eric (R3 Q1a)
 - docs/M<N>.md + walkthrough + 3 questions — Eric (R3 Q2a)

@@ -20,9 +20,15 @@ export async function cameraSource(video: HTMLVideoElement, phase: (p: "model" |
 
 /** Replays test/clips/<name>.json at its recorded timing (dev server only). loop = start again when it ends. */
 export async function clipSource(name: string, loop = false): Promise<Source> {
-  const r = await fetch(`/test/clips/${encodeURIComponent(name)}.json`);
-  if (!r.ok) throw new Error(`no clip "${name}" (${r.status})`);
-  const clip = (await r.json()) as ClipFile;
+  // tests can hand in a made-up clip (window.__injectClip, set before the page loads) instead of a recorded one
+  const injected = (window as any).__injectClip as ClipFile | undefined;
+  let clip: ClipFile;
+  if (injected && name === "injected") clip = injected;
+  else {
+    const r = await fetch(`/test/clips/${encodeURIComponent(name)}.json`);
+    if (!r.ok) throw new Error(`no clip "${name}" (${r.status})`);
+    clip = (await r.json()) as ClipFile;
+  }
   return {
     kind: "clip", video: null, width: clip.video?.width ?? 1280, height: clip.video?.height ?? 720,
     start(on) {
@@ -30,9 +36,12 @@ export async function clipSource(name: string, loop = false): Promise<Source> {
       const stamps: number[] = [];
       const frame = () => {
         const now = performance.now(), el = now - t0;
-        let latest: ClipFile["frames"][number] | null = null;
-        while (i < clip.frames.length && clip.frames[i].t <= el) latest = clip.frames[i++];
-        if (latest) { stamps.push(now); while (stamps[0] < now - 1000) stamps.shift(); on({ now, hands: latest.hands, fps: stamps.length }); }
+        // every frame that is due goes through, in order: when the page is slow (a busy test machine), skipping to the
+        // latest frame made timed gestures flaky (clip 06's 0.6 s change was sometimes seen in only 2–3 frames)
+        const due: ClipFile["frames"] = [];
+        while (i < clip.frames.length && clip.frames[i].t <= el) due.push(clip.frames[i++]);
+        if (due.length) { stamps.push(now); while (stamps[0] < now - 1000) stamps.shift(); }
+        for (const f of due) on({ now: t0 + f.t, hands: f.hands, fps: stamps.length });
         if (i >= clip.frames.length) {
           if (!loop) { on({ now, hands: [], fps: 0 }); (window as any).__gb.clipDone = true; return; }
           t0 = now + 800; i = 0;      // a short pause with no hands, then again

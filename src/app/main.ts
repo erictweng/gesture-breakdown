@@ -32,6 +32,11 @@ const fit = () => {
   cursorCanvas.width = view.W * devicePixelRatio; cursorCanvas.height = view.H * devicePixelRatio;
 };
 new ResizeObserver(fit).observe(stage);
+// test hooks: what's at a stage spot, and where that spot is in camera coordinates
+Object.assign(gb, {
+  probe: (x: number, y: number) => bridge.pickOnce({ x, y }),
+  stageToCamera: (x: number, y: number) => ({ x: (view.stage.x + x * view.stage.w - view.video.x) / view.video.w, y: (view.stage.y + y * view.stage.h - view.video.y) / view.video.h }),
+});
 /** camera point → { screen fraction (for drawing), stage fraction or null when off the renderer page (for picking) } */
 const place = (p: { x: number; y: number }) => {
   const s = cameraToScreen(p, view.video), f = screenToFraction(s, view.stage);
@@ -185,7 +190,8 @@ async function main() {
       over[h.id] = !p ? null : shape === "fist" || shape === "open_palm" ? (p.inside ? "object" : null) : p.part;
     }
     // zoom: the scene's zoom, so a pinch carries on from what's on screen (also after a mouse zoom or a new object)
-    const out = proc.step({ t, hands, over, inside, zoom: bridge.zoom });
+    // selected: the zoom anchors on it (a part zoomed into turns the others to dust)
+    const out = proc.step({ t, hands, over, inside, zoom: bridge.zoom, selected: gb.selected });
     if (trace) trace.push({ t: Math.round(t), h: out.hands.map((h) => `${h.id}:${h.gesture}@${over[h.id] ?? "-"}`).join(" "), a: out.active });
     lastGesture.clear(); for (const h of out.hands) lastGesture.set(h.id, h.gesture);
     for (const c of out.commands) route(c, t);

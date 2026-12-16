@@ -56,6 +56,7 @@ export function replay(processor: GestureProcessor, spec: ClipSpec, clip: ClipFi
         state = cmd.type === "disassemble" ? "apart" : "whole";
         busyUntil = f.t + ANIMATION_MS;
       }
+      if (cmd.type === "rotate") continue;   // turning is continuous, like zoom; no clip checks it yet
       if (cmd.type === "zoom") {
         zoomMax = Math.max(zoomMax, cmd.factor);
         if (out.sequence[out.sequence.length - 1] === "zoom") continue;

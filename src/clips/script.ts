@@ -71,9 +71,9 @@ export const CLIPS: ClipSpec[] = [
     seconds: 7, hands: 1, scene: whole, expect: { commands: ["disassemble"] },
   },
   {
-    name: "09-zoom", title: "Pinch to zoom", proves: "pinch on the object, spread → zoom in past 1.5×",
+    name: "09-zoom", title: "Pinch to zoom", proves: "RETIRED GESTURE: a one-hand pinch no longer zooms (two-hand grab replaced it, Eric 2026-12-16); the spread pinch reads as a point and selects",
     steps: [{ at: 0, text: "ONE hand only (other hand out of view): pinch thumb + index over the box" }, { at: 1.5, text: "Slowly spread thumb and index wide apart" }, { at: 4.5, text: "Bring them back together about halfway" }, { at: 6.5, text: "Drop your hand" }],
-    seconds: 8, hands: 1, scene: whole, expect: { commands: ["zoom"], zoomAtLeast: 1.5 },
+    seconds: 8, hands: 1, scene: whole, expect: { commands: ["select"] },
   },
   {
     name: "10-zoom-reset", title: "Palm off the object", proves: "an open palm held 1 s off the object resets the zoom",
@@ -81,15 +81,21 @@ export const CLIPS: ClipSpec[] = [
     seconds: 6, hands: 1, scene: whole, expect: { commands: ["zoomReset"] },
   },
   {
-    name: "11-two-hands", title: "Two hands at once", proves: "ARBITRATION: the hand that started first stays in control",
+    name: "11-two-hands", title: "Two hands at once", proves: "ARBITRATION: the hand that started first stays in control (its spread pinch selects; the second hand's fist → palm is ignored)",
     steps: [{ at: 0, text: "RIGHT hand: pinch over the box" }, { at: 1, text: "RIGHT hand: spread slowly, then keep holding it there" }, { at: 3, text: "LEFT hand too: make a FIST over the box, hold" }, { at: 4.5, text: "LEFT hand: snap it OPEN, flat palm (right hand still holding)" }, { at: 7, text: "Drop both hands" }],
-    seconds: 9, hands: 2, scene: whole, expect: { commands: ["zoom"] },
+    seconds: 9, hands: 2, scene: whole, expect: { commands: ["select"] },   // was ["zoom"] before the one-hand pinch was retired
   },
   {
     name: "12-hand-lost", title: "Hand leaves mid-gesture", proves: "a hand gone over 0.5 s cancels its half-done gesture",
     steps: [{ at: 0, text: "Make a fist over the box" }, { at: 0.8, text: "Pull your hand OUT of view" }, { at: 2.5, text: "Come back with a flat OPEN palm (no fist) over the box" }, { at: 5.5, text: "Drop your hand" }],
     seconds: 7, hands: 1, scene: whole, expect: { commands: [] },
   },
+  {
+    name: "13-two-hand-zoom", title: "Two-finger zoom", proves: "both index fingertips on the object, spread → zoom in past 1.5×, together → back out",
+    steps: [{ at: 0, text: "BOTH hands: point both index fingers at the box, close together, hold still" }, { at: 1.5, text: "Slowly spread your two fingertips apart" }, { at: 4, text: "Bring them back together" }, { at: 6, text: "Drop both hands" }],
+    seconds: 7, hands: 2, scene: whole, expect: { commands: ["zoom"], zoomAtLeast: 1.5 },
+  },
+
 ];
 
 export const clipByName = (name: string) => CLIPS.find((c) => c.name === name);

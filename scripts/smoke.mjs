@@ -82,6 +82,7 @@ try {
     // selected) is worked out from the clip's own expectations in src/clips/script.ts, then read back from the renderer.
     const CLIPS_SPEC = await page.evaluate(async () => (await import("/src/clips/script.ts")).CLIPS);
     for (const spec of CLIPS_SPEC) {
+      if (!existsSync(`test/clips/${spec.name}.json`)) { console.log(`skip ${spec.name}: not recorded yet`); continue; }
       const zoomClip = spec.expect.commands.includes("zoom");
       // start zoomed in where a reset (or no reset) must show. Clip 03 too: Eric aimed at the recording box, which is
       // wider than the real Game Boy, and his finger sat left of it (stage x ≈ 0.30; the object spans ≈ 0.38–0.62 at
@@ -111,6 +112,43 @@ try {
       why.length ? fail(`app end state, clip ${spec.name}: ${why.join("; ")}`)
         : pass(`app end state, clip ${spec.name}: ${together ? "whole" : "apart"}, zoom ${g.zoom}×${zoomClip ? ` (peak ${peak}×)` : ""}, ${selected ? "selected " + g.selected : "nothing selected"}`);
       if (spec.name === "09-zoom") await page.screenshot({ path: ".smoke/app-zoom.png" });
+    }
+    // two-hand zoom into a selected part: the other parts disintegrate (made-up clip from a real recorded point hand)
+    {
+      const POINT = JSON.parse(readFileSync("test/clips/01-point-select.json", "utf8")).frames.find((f) => f.t >= 1200 && f.hands.length).hands[0];
+      const hand = (x, y, id) => { const tip = POINT.landmarks[8], m = id === 1 ? -1 : 1;
+        return { ...POINT, id, landmarks: POINT.landmarks.map((p) => ({ x: x + (p.x - tip.x) * m, y: p.y + y - tip.y, z: p.z })) }; };
+      const p5 = await browser.newPage(); await p5.setViewport({ width: 1280, height: 860 });
+      p5.on("pageerror", (e) => errors.push(String(e)));
+      // 1) find a part on screen and where it is in camera coordinates
+      await p5.goto(BASE + "/?apart=1&mouse=1", { waitUntil: "load" });
+      await p5.waitForFunction(() => document.querySelector("#frame-host iframe")?.contentDocument?.documentElement?.dataset.together === "0", { timeout: 60000 });
+      await new Promise((r) => setTimeout(r, 800));
+      const spot = await p5.evaluate(async () => {
+        for (let k = 0; k < 40; k++) { const x = 0.35 + (k % 8) * 0.04, y = 0.3 + Math.floor(k / 8) * 0.08, part = await window.__gb.probe(x, y);
+          if (part && part !== "object" && await window.__gb.probe(x + 0.03, y) === part) return { part, cam: window.__gb.stageToCamera(x, y) }; }
+        return null; });
+      if (!spot) fail("two-hand zoom: no part found to aim at");
+      else {
+        const { x, y } = spot.cam, frames = [];
+        for (let t = 0; t <= 3400; t += 16) {
+          const hands = [];
+          if (t >= 100) hands.push(hand(x, y, 0));                                                     // point at the part: select
+          if (t >= 1000) hands.push(hand(x + Math.min(0.12, 0.04 + 0.08 * Math.max(0, t - 1500) / 1000), y, 1));   // second finger, then spread ×3
+          frames.push({ t, hands });
+        }
+        await p5.evaluateOnNewDocument((c) => { window.__injectClip = c; }, { name: "injected", fps: 60, video: { width: 1280, height: 720 }, frames });
+        await p5.goto(BASE + "/?clip=injected&apart=1", { waitUntil: "load" });
+        await p5.waitForFunction(() => window.__gb?.clipDone || window.__gb?.state === "error", { timeout: 90000 });
+        await new Promise((r) => setTimeout(r, 1000));
+        const g = await p5.evaluate(() => ({ sel: window.__gb.selected, zoom: window.__gb.zoom, ev: window.__gb.events.map((e) => e.type),
+          dis: document.querySelector("#frame-host iframe").contentDocument.documentElement.dataset.dissolve }));
+        await p5.screenshot({ path: ".smoke/app-dust.png" });
+        g.sel === spot.part && g.zoom >= 1.5 && g.dis === "1.00"
+          ? pass(`two-hand zoom on "${spot.part}" → ${g.zoom}×, the other parts are dust (dissolve ${g.dis})`)
+          : fail(`two-hand zoom: ${JSON.stringify({ want: spot.part, ...g, ev: [...new Set(g.ev)] })}`);
+      }
+      await p5.close();
     }
     // the cheat-sheet: 3 s after the last hand (the clip above has ended)
     await page.waitForFunction(() => window.__gb.cheat, { timeout: 5000 }).then(() => pass("app: gesture cheat-sheet shows after 3 s with no hand"), () => fail("app: cheat-sheet never showed"));

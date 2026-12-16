@@ -17,10 +17,11 @@ function pinchWithGap(gap: number, id: 0 | 1 = 0): HandIn {
   l[4] = { x: tip.x + ((th.x - tip.x) / d) * want, y: tip.y + ((th.y - tip.y) / d) * want, z: th.z };
   return { ...PINCH, id, landmarks: l };
 }
-/** The point hand moved so its fingertip sits at (x, y). */
+/** The point hand moved so its fingertip sits at (x, y). Hand 1 is mirrored (the other hand: palm on the other
+ *  side of its fingertip), like two real hands pointing at one spot. */
 function pointAt(x: number, y: number, id: 0 | 1): HandIn {
-  const tip = POINT.landmarks[8];
-  return { ...POINT, id, landmarks: POINT.landmarks.map((p) => ({ x: p.x + x - tip.x, y: p.y + y - tip.y, z: p.z })) };
+  const tip = POINT.landmarks[8], m = id === 1 ? -1 : 1;
+  return { ...POINT, id, landmarks: POINT.landmarks.map((p) => ({ x: x + (p.x - tip.x) * m, y: p.y + y - tip.y, z: p.z })) };
 }
 
 type Step = { ms: number; hands: (k: number) => HandIn[]; over?: string | null };
@@ -41,47 +42,57 @@ function run(steps: Step[], start = { zoom: 1 }) {
 }
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
-describe("pinch zoom follows the movement: spread → in, squeeze → out, from the zoom on screen", () => {
-  it("the classifier still calls the reshaped hands pinches", () => {
+describe("one-hand pinch no longer zooms (retired, Eric 2026-12-16)", () => {
+  it("pinch on the object and spread: no zoom", () => {
     expect(features(pinchWithGap(0.13).landmarks).gap).toBeCloseTo(0.13, 5);
+    const r = run([{ ms: 300, hands: () => [pinchWithGap(0.13)] }, { ms: 800, hands: (k) => [pinchWithGap(lerp(0.13, 0.4, k))] }]);
+    expect(r.zooms).toEqual([]);
   });
-  it("Eric's bug: at 3×, pinch again, spread (stays 3×), then squeeze → zooms out at once", () => {
-    const r = run([
-      { ms: 300, hands: () => [pinchWithGap(0.13)] },
-      { ms: 800, hands: (k) => [pinchWithGap(lerp(0.13, 0.6, k))] },   // spread past the 3× limit
-      { ms: 800, hands: (k) => [pinchWithGap(lerp(0.6, 0.3, k))] },    // squeeze halfway back
-      { ms: 400, hands: () => [pinchWithGap(0.3)] },
-    ], { zoom: 3 });
-    expect(Math.max(...r.zooms.map((z) => z.factor))).toBeLessThanOrEqual(3);
-    expect(r.lastZoom).toBeCloseTo(1.5, 1);                             // 3 × 0.3/0.6
-  });
-  it("at 3×, pinch closed and squeeze tighter → zooms out", () => {
-    const r = run([{ ms: 300, hands: () => [pinchWithGap(0.2)] }, { ms: 600, hands: (k) => [pinchWithGap(lerp(0.2, 0.1, k))] }, { ms: 300, hands: () => [pinchWithGap(0.1)] }], { zoom: 3 });
-    expect(r.lastZoom).toBeCloseTo(1.5, 1);
-  });
-  it("from 1×, spread zooms in (as before), and squeezing back zooms out again", () => {
-    const r = run([
-      { ms: 300, hands: () => [pinchWithGap(0.13)] },
-      { ms: 800, hands: (k) => [pinchWithGap(lerp(0.13, 0.26, k))] },
-      { ms: 300, hands: () => [pinchWithGap(0.26)] },
-      { ms: 800, hands: (k) => [pinchWithGap(lerp(0.26, 0.13, k))] },
-      { ms: 300, hands: () => [pinchWithGap(0.13)] },
-    ]);
+});
+
+describe("two-hand zoom: both index fingertips on the object, spread = in, together = out, from the zoom on screen", () => {
+  // two pointing hands, fingertips `sep` apart (in real proportions) around the middle, the line at `deg`
+  const two = (sep: number, deg = 0) => {
+    const a = (deg * Math.PI) / 180, r = sep / 2, cx = 0.5, cy = 0.35, dx = (Math.cos(a) * r) / (16 / 9), dy = Math.sin(a) * r;
+    return [pointAt(cx - dx, cy - dy, 0), pointAt(cx + dx, cy + dy, 1)];
+  };
+  it("spread to twice the distance → 2×, then back together → 1×", () => {
+    const r = run([{ ms: 500, hands: () => two(0.15) }, { ms: 800, hands: (k) => two(lerp(0.15, 0.3, k)) }, { ms: 300, hands: () => two(0.3) },
+      { ms: 800, hands: (k) => two(lerp(0.3, 0.15, k)) }, { ms: 300, hands: () => two(0.15) }]);
     expect(Math.max(...r.zooms.map((z) => z.factor))).toBeCloseTo(2, 1);
     expect(r.lastZoom).toBeCloseTo(1, 1);
+    expect(r.zooms.every((z) => z.anchor === "object")).toBe(true);      // nothing selected: the whole object
   });
-  it("a second pinch carries on from the first one's zoom (no jump back to 1×)", () => {
-    const r = run([
-      { ms: 300, hands: () => [pinchWithGap(0.13)] },
-      { ms: 600, hands: (k) => [pinchWithGap(lerp(0.13, 0.26, k))] },   // 2×
-      { ms: 400, hands: () => [pinchWithGap(0.26)] },
-      { ms: 700, hands: () => [] },                                       // let go (hand out of view)
-      { ms: 300, hands: () => [pinchWithGap(0.13)] },
-      { ms: 600, hands: (k) => [pinchWithGap(lerp(0.13, 0.18, k))] },   // a little more
-      { ms: 300, hands: () => [pinchWithGap(0.18)] },
-    ]);
-    expect(Math.min(...r.zooms.filter((z) => z.t > 2300).map((z) => z.factor))).toBeGreaterThan(1.8);
-    expect(r.lastZoom).toBeCloseTo(2 * 0.18 / 0.13, 1);
+  it("Eric's case: at 3×, grab, spread (stays 3×), then bring together → zooms out at once", () => {
+    const r = run([{ ms: 500, hands: () => two(0.15) }, { ms: 600, hands: (k) => two(lerp(0.15, 0.4, k)) }, { ms: 600, hands: (k) => two(lerp(0.4, 0.2, k)) }, { ms: 300, hands: () => two(0.2) }], { zoom: 3 });
+    expect(Math.max(...r.zooms.map((z) => z.factor))).toBeLessThanOrEqual(3);
+    expect(r.lastZoom).toBeCloseTo(1.5, 1);
+  });
+  it("a second grab carries on from the first one's zoom", () => {
+    const r = run([{ ms: 500, hands: () => two(0.15) }, { ms: 600, hands: (k) => two(lerp(0.15, 0.3, k)) }, { ms: 400, hands: () => two(0.3) },
+      { ms: 700, hands: () => [] }, { ms: 500, hands: () => two(0.2) }, { ms: 600, hands: (k) => two(lerp(0.2, 0.25, k)) }, { ms: 300, hands: () => two(0.25) }]);
+    expect(Math.min(...r.zooms.filter((z) => z.t > 2400).map((z) => z.factor))).toBeGreaterThan(1.8);
+    expect(r.lastZoom).toBeCloseTo(2 * 0.25 / 0.2, 1);
+  });
+  it("the zoom anchors on the part selected first (by pointing), not on whatever the fingers land on", () => {
+    const p = createProcessor(); let t = 0; const zooms: Command[] = [];
+    const step = (hands: HandIn[], ms: number, sel: string | null, over: string) => {
+      for (let e = 0; e < ms; e += 16, t += 16) zooms.push(...p.step({ t, hands, over: Object.fromEntries(hands.map((h) => [h.id, over])), inside: Object.fromEntries(hands.map((h) => [h.id, true])), selected: sel }).commands);
+    };
+    step(two(0.15), 500, "speaker", "screen");
+    for (let k = 1; k <= 40; k++) step(two(0.15 + 0.15 * (k / 40)), 16, "speaker", "screen");
+    const z = zooms.filter((c): c is Extract<Command, { type: "zoom" }> => c.type === "zoom");
+    expect(z.length).toBeGreaterThan(0);
+    expect(new Set(z.map((c) => c.anchor))).toEqual(new Set(["speaker"]));
+    expect(zooms.some((c) => c.type === "select")).toBe(false);          // two fingers on it is a grab, not a select
+  });
+  it("one finger off the object: no grab, no zoom", () => {
+    const p = createProcessor(); let t = 0; const out: Command[] = [];
+    for (let e = 0; e < 1500; e += 16, t += 16) {
+      const hands = two(0.15 + 0.15 * (e / 1500));
+      out.push(...p.step({ t, hands, over: { 0: "object", 1: null }, inside: { 0: true, 1: false } }).commands);
+    }
+    expect(out.filter((c) => c.type === "zoom")).toEqual([]);
   });
 });
 
