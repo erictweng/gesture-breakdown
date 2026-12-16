@@ -24,7 +24,7 @@
 - [x] 0.3 s point → highlight + name (M1 stand-in processor), object picker, clip replay mode
 - [x] Spent-shape rule into SPEC + `types.ts`
 - [x] `docs/M1.md`
-- [ ] Merge the artifact-renderer PR, then re-pin `renderer.lock.json` to main — **Eric** merges, agent re-pins
+- [x] Merged renderer #16, re-pinned `renderer.lock.json` to main 8fdd093 — agent (Eric: "merge them")
 - [ ] Try `/` live on the MacBook: point, hold, check reach + cursor feel — **Eric**
 - [ ] Merge M1 PR — **Eric**
 
