@@ -11,3 +11,5 @@ body.app select { background: #1b1c1f; color: var(--fg); border: 1px solid var(-
 .pip canvas { width: 100%; display: block; aspect-ratio: auto; border-radius: 0; }
 .status.overlay { position: absolute; inset: 0; margin: auto; height: fit-content; background: rgba(17,18,20,.9); color: #fff; padding: 16px 20px; max-width: 60%; border-radius: 10px; z-index: 3; }
 .hint { margin-top: 8px; }
+.hold { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: rgba(17,18,20,.88); color: #fff; padding: 8px 14px; border-radius: 10px; display: grid; gap: 6px; min-width: 220px; z-index: 2; font-size: 14px; }
+.holdbar { height: 6px; background: #3a3b40; border-radius: 3px; overflow: hidden; } #hold-bar { height: 100%; width: 0; background: var(--accent); }

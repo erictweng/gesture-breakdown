@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { OneEuro, OneEuro2 } from "../src/app/oneEuro";
-import { cameraToStage, REACH } from "../src/app/mapping";
+import { cameraToStage, cursorVisible, REACH } from "../src/app/mapping";
 
 // deterministic noise
 const rand = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296 - 0.5; };
@@ -38,5 +38,11 @@ describe("camera → stage mapping", () => {
     const mid = cameraToStage({ x: 0.5, y: (REACH.y0 + REACH.y1) / 2 });
     expect(mid.x).toBeCloseTo(0.5, 9); expect(mid.y).toBeCloseTo(0.5, 9);
     expect(cameraToStage({ x: -1, y: 2 })).toEqual({ x: 0, y: 1 });
+  });
+});
+
+describe("cursor visibility (SPEC 1a)", () => {
+  it("shows a cursor for point and pinch only", () => {
+    expect(["point", "pinch", "fist", "open_palm", "none"].filter(cursorVisible)).toEqual(["point", "pinch"]);
   });
 });

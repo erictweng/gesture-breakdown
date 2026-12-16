@@ -66,6 +66,11 @@ interface GestureProcessor { step(frame: FrameIn): { hands: HandOut[]; active: 0
 Cursor = index tip for `point`/`pinch`, palm centre for `fist`/`open_palm` — Eric (R1 Q5a). Done = all harness tests
 pass on the recorded clips.
 
+**Cursor visibility — Eric (2026-12-16, 1a, after the M1 live test):** the cursor is drawn only while a hand points or
+pinches. Fist and palm hide it: they still act on whatever the palm centre is over (unchanged contact rule, so all 12
+clips stay valid), and a hold-progress bar names the target instead. Reason: switching from fingertip to palm centre
+read as the cursor "teleporting".
+
 ## Core flows
 1. **Open page** → camera permission prompt → corner preview shows mirrored video + skeleton; object (default: Game
    Boy) sits **whole**, turning slowly — Eric (R2 Q3a, R2 Q4a).
