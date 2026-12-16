@@ -1,8 +1,9 @@
 # Status
 
-**2026-12-16: M2 built by the agent (Eric: "just run it" → build + walkthrough).** PR stacked on M1 (#2) and renderer #16.
+**2026-12-16: M3 built (agent).** PR stacked on nothing (base main); needs the renderer `m16-zoom` PR merged first.
 
-- Processor passes all 12 clips + 37 distortion tests + 3 deliberately changed clips; `npm run smoke` 12/12
-  (clip 04 explodes and clip 06 reassembles the real renderer scene).
-- Cursor only for point/pinch (Eric 1a). The app uses the real processor by default.
-- Next: Eric tries it live and merges #16 → #2 → M2; then M3 (zoom wiring, mouse fallback, edge-case states).
+- Merged renderer #16, #2 (M1), #3 (M2). The renderer pin points at branch `m16-zoom` until that PR merges.
+- Zoom (pinch, chip, palm reset), mouse fallback (camera blocked / missing / busy / model failed / `?mouse=1`),
+  loading + waiting states, cheat-sheet after 3 s without a hand, `low light` chip.
+- `npm test` 70 pass; `npm run smoke` 29/29: all 12 clips through the real app + renderer end in the expected state.
+- Next: Eric merges the renderer PR then the M3 PR, does the full loop live; then M4 (30 s demo video).

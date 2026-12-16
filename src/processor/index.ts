@@ -22,6 +22,13 @@ export const SHAPE = {
   pinchClosed: 0.35,  // thumb tip ↔ index tip closer than this starts a pinch                (pinch ≈ 0.13)
   pointGap: 0.45,     // ...and a point keeps them at least this far apart                    (point ≈ 0.83)
   stableMs: 60,       // a shape must last this long before it counts
+  releaseMs: 250,     // letting go of a pinch (fingers opening, or the hand dropping out of view) squeezes the gap in
+                      // its last ~0.1–0.2 s: on release the zoom goes back to what it was this long before (clip 09
+                      // through the real app ended at 1× after reaching 3×)
+  pinchGraceMs: 250,  // a pinch may start this long after the hand became a pinch, once it is over a target: the
+                      // app's "what's under the cursor" answer arrives a frame late, so the first pinch frame often
+                      // says "nothing" (seen in clip 09 through the real renderer). Pinching on, then sliding onto the
+                      // object later than this still does nothing.
   // the change (fist ⇄ palm) is timed from when the hand STARTS to move to when it is FULLY in the end shape, using
   // openness = average fingertip distance (× hand size). Shape labels alone flip in ~0.25 s even on a slow open.
   band: 0.15,         // still "at the start shape" while openness stays within this of where it was held
@@ -65,13 +72,13 @@ type Phase =
   | { kind: "holding"; shape: Shape2; target: string; since: number }   // start shape on a target, timer running
   | { kind: "ready"; shape: Shape2; target: string; base: number; atBase: number }  // held ≥ 0.3 s: armed
   | { kind: "changing"; shape: Shape2; target: string; since: number }  // left the start shape; 0.6 s to finish
-  | { kind: "pinching"; anchor: string; gap0: number; factor: number }
+  | { kind: "pinching"; anchor: string; gap0: number; factor: number; hist: { t: number; factor: number }[]; rolled: boolean }
   | { kind: "pointing"; target: string | null; since: number; done: boolean }
   | { kind: "resetting"; since: number; done: boolean };                // palm held off the object
 
 type Hand = {
   id: 0 | 1; firstSeen: number; lastSeen: number;
-  raw: Gesture; rawSince: number; shape: Gesture;   // shape = debounced raw
+  raw: Gesture; rawSince: number; shape: Gesture; shapeSince: number;   // shape = debounced raw
   cursor: { x: number; y: number };
   trail: { x: number; y: number; t: number }[];     // recent cursor positions (stillness for dwell)
   phase: Phase;
@@ -86,6 +93,12 @@ const busy = (p: Phase) => p.kind !== "idle" && !(p.kind === "pointing" && p.tar
 
 /** Two hands closer than this (palm centres, screen fraction) are one real hand reported twice. Keep the older. */
 export const GHOST_DIST = 0.1;
+
+/** On release, keep the zoom from `releaseMs` before the hand let go (at `end`), if the squeeze changed it. */
+function release(p: Extract<Phase, { kind: "pinching" }>, end: number, out: Command[]) {
+  const before = [...p.hist].reverse().find((e) => e.t <= end - SHAPE.releaseMs)?.factor ?? 1;
+  if (Math.abs(before - p.factor) >= 0.05) { p.factor = before; out.push({ type: "zoom", factor: before, anchor: p.anchor }); }
+}
 
 export function createProcessor(): GestureProcessor {
   const hands = new Map<number, Hand>();
@@ -105,6 +118,10 @@ export function createProcessor(): GestureProcessor {
         if (!live.some((k) => dist(palmCentre(k.landmarks), c) < GHOST_DIST)) live.push(h);
       }
 
+      // a pinching hand that vanished (dropped out of view) has let go: roll back the squeeze, once
+      for (const h of hands.values()) if (h.phase.kind === "pinching" && !f.hands.some((k) => k.id === h.id) && !h.phase.rolled) {
+        release(h.phase, h.lastSeen, commands); h.phase.rolled = true;
+      }
       // a hand gone longer than 0.5 s is forgotten (its half-done gesture is cancelled); shorter gaps freeze it
       for (const [id, h] of hands) if (t - h.lastSeen > TIMING.lostFreeze) hands.delete(id);
       if (active !== null && !hands.has(active)) active = null;
@@ -112,7 +129,7 @@ export function createProcessor(): GestureProcessor {
       for (const hi of live) {
         let h = hands.get(hi.id);
         if (!h) {
-          h = { id: hi.id, firstSeen: t, lastSeen: t, raw: "none", rawSince: t, shape: "none", cursor: { x: 0, y: 0 }, trail: [], phase: { kind: "idle" }, spent: null };
+          h = { id: hi.id, firstSeen: t, lastSeen: t, raw: "none", rawSince: t, shape: "none", shapeSince: t, cursor: { x: 0, y: 0 }, trail: [], phase: { kind: "idle" }, spent: null };
           hands.set(hi.id, h);
         }
         h.lastSeen = t;
@@ -121,8 +138,7 @@ export function createProcessor(): GestureProcessor {
         const feat = features(hi.landmarks);
         const raw = rawShape(feat, h.phase.kind === "pinching");
         if (raw !== h.raw) { h.raw = raw; h.rawSince = t; }
-        const before = h.shape;
-        if (t - h.rawSince >= SHAPE.stableMs) h.shape = h.raw;
+        if (t - h.rawSince >= SHAPE.stableMs && h.shape !== h.raw) { h.shape = h.raw; h.shapeSince = t; }
         if (h.spent && h.shape !== h.spent && h.shape !== "none") h.spent = null;   // a different shape re-arms
         h.cursor = h.shape === "point" || h.shape === "pinch"
           ? { x: hi.landmarks[L.index_tip].x, y: hi.landmarks[L.index_tip].y } : palmCentre(hi.landmarks);
@@ -135,10 +151,13 @@ export function createProcessor(): GestureProcessor {
         const over = f.over[hi.id] ?? null;
         const p = h.phase;
         if (p.kind === "pinching") {
-          if (h.shape !== "pinch") h.phase = { kind: "idle" };                         // let go: the zoom holds
+          if (h.shape !== "pinch") { release(p, h.rawSince, commands); h.phase = { kind: "idle" }; }   // let go: the zoom holds
           else {
             const factor = Math.min(ZOOM.max, Math.max(ZOOM.min, feat.gap / p.gap0));
-            if (Math.abs(factor - p.factor) >= 0.01) { p.factor = factor; commands.push({ type: "zoom", factor, anchor: p.anchor }); }
+            if (Math.abs(factor - p.factor) >= 0.01) {
+              p.factor = factor; p.rolled = false; p.hist.push({ t, factor }); commands.push({ type: "zoom", factor, anchor: p.anchor });
+              while (p.hist.length > 2 && t - p.hist[1].t > 2 * SHAPE.releaseMs) p.hist.shift();
+            }
           }
         } else if (p.kind === "holding") {
           if (h.shape !== p.shape || over !== p.target) h.phase = { kind: "idle" };      // stepped away: start over
@@ -180,7 +199,7 @@ export function createProcessor(): GestureProcessor {
 
         // start something new: only from idle, and only if no other hand is in control
         if (h.phase.kind === "idle" && (active === null || active === hi.id)) {
-          if (h.shape === "pinch" && before !== "pinch" && over) h.phase = { kind: "pinching", anchor: over, gap0: Math.max(0.05, feat.gap), factor: 1 };
+          if (h.shape === "pinch" && t - h.shapeSince <= SHAPE.pinchGraceMs && over) h.phase = { kind: "pinching", anchor: over, gap0: Math.max(0.05, feat.gap), factor: 1, hist: [{ t, factor: 1 }], rolled: false };
           else if ((h.shape === "fist" || h.shape === "open_palm") && over && h.shape !== h.spent) h.phase = { kind: "holding", shape: h.shape, target: over, since: t };
           else if (h.shape === "point") h.phase = { kind: "pointing", target: over, since: t, done: false };
           else if (h.shape === "open_palm" && !over) h.phase = { kind: "resetting", since: t, done: false };

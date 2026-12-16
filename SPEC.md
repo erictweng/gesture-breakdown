@@ -113,6 +113,17 @@ read as the cursor "teleporting".
     pinch looks like a point. It ends when the shape changes, and the zoom holds.
   - **"In control"** means mid-gesture: holding, armed, changing, pinching, resetting, or pointing *at a target*.
     Pointing at empty space doesn't take control.
+- **Rules M3 added (found running the clips through the real renderer) [agent]:**
+  - **A fist or palm is "on the object" anywhere inside the object's on-screen footprint**, gaps between pieces
+    included (the renderer's `picked` reply carries `inside`). A fingertip still names the exact part. Without this,
+    a palm resting on the exploded object (clip 08) fell into a gap and reset the zoom, and a palm on the apart object
+    (clip 06) kept switching parts and never armed.
+  - **A pinch may start up to 0.25 s after the hand becomes a pinch**, once it's over a target: "what's under the
+    cursor" arrives a frame late, so the first pinch frame said "nothing" in clip 09.
+  - **Releasing a pinch keeps the zoom from 0.25 s before the release.** Opening the fingers or dropping the hand
+    squeezes the gap in its last ~0.15 s (clip 09 went 3× → 1× as the hand dropped).
+  - **A second pinch carries on from the zoom on screen** (factor × the zoom when the pinch started), not from 1×.
+  - The scene filter lives in the app's router too: a refused command is logged with why (`already whole`, `moving`).
 
 ## Data model
 No persistent data. In-memory only: per-hand track (id, last landmarks, gesture, state, timestamps), scene state

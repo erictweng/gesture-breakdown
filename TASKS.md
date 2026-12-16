@@ -34,7 +34,17 @@
 - [x] `npm test` all green: 12 clips + 37 distortion tests + 3 deliberately changed clips — agent
 - [x] App uses the real processor by default (`?proc=standin` for the M1 one); smoke: clips 04/06 explode/reassemble the real scene — agent
 - [x] `docs/M2.md` walkthrough + 3 check questions — agent
-- [ ] Try it live on the MacBook: point-select, fist → palm, palm → fist — **Eric**
+- [x] Try it live on the MacBook — Eric ("looks pretty good")
 - [ ] Answer the check questions in `docs/M2.md` — **Eric**
 
-## M3–M5: see SPEC.md (agent)
+## M3: end-to-end wiring (agent, Eric: "merge them and go m3")
+- [x] Merged renderer #16, #2, #3 in order; re-pinned the renderer — agent
+- [x] Renderer zoom hook + `inside` footprint on pick (artifact-renderer PR, branch `m16-zoom`) — agent
+- [x] Router: zoom / zoom reset, scene filter with refusal reasons, zoom chip — agent
+- [x] Mouse fallback: camera denied / missing / busy / model failed / `?mouse=1`; click selects, wheel + buttons — agent
+- [x] States: loading model, waiting for camera, cheat-sheet after 3 s without a hand, `low light` chip — agent
+- [x] Smoke: all 12 clips through the real app + renderer end in the expected scene state; fallback paths — agent
+- [ ] Merge the renderer PR, then re-pin `renderer.lock.json` to main — **Eric** merges, agent re-pins
+- [ ] Full loop live on the MacBook — **Eric**
+
+## M4–M5: see SPEC.md (agent)
