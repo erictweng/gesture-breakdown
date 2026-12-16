@@ -204,6 +204,39 @@ try {
         : fail(`one-hand gestures: ${JSON.stringify({ mid: { off: mid1.off, pitch: mid1.pitch, spin: mid1.spin, yaw: mid1.yaw }, end: { off: end.off, yaw: end.yaw, pitch: end.pitch, spin: end.spin }, ev: [...new Set(end.ev)], shapes: end.trace })}`);
       await p6.close();
     }
+    // ✌️ on one part of the taken-apart object: it's selected, magnified 1.5×, the rest is dust, and it drags; the dust
+    // stays after letting go (Eric 2026-12-16)
+    {
+      const P = JSON.parse(readFileSync("test/clips/01-point-select.json", "utf8")).frames.find((f) => f.t >= 1200 && f.hands.length).hands[0];
+      const V = P.landmarks.map((p) => ({ ...p })); [9, 10, 11, 12].forEach((j, n) => { if (n) V[j] = { x: V[9].x + V[[5, 6, 7, 8][n]].x - V[5].x, y: V[9].y + V[[5, 6, 7, 8][n]].y - V[5].y, z: V[j].z }; });
+      const at = (x, y) => { const cx = (V[8].x + V[12].x) / 2, cy = (V[8].y + V[12].y) / 2; return { ...P, id: 0, landmarks: V.map((p) => ({ x: x + p.x - cx, y: y + p.y - cy, z: p.z })) }; };
+      const p7 = await browser.newPage(); await p7.setViewport({ width: 1280, height: 860 });
+      p7.on("pageerror", (e) => errors.push(String(e)));
+      await p7.goto(BASE + "/?apart=1&mouse=1", { waitUntil: "load" });
+      await p7.waitForFunction(() => document.querySelector("#frame-host iframe")?.contentDocument?.documentElement?.dataset.together === "0", { timeout: 60000 });
+      await new Promise((r) => setTimeout(r, 800));
+      const spot = await p7.evaluate(async () => {
+        for (let k = 0; k < 40; k++) { const x = 0.35 + (k % 8) * 0.04, y = 0.3 + Math.floor(k / 8) * 0.08, part = await window.__gb.probe(x, y);
+          if (part && part !== "object" && await window.__gb.probe(x + 0.03, y) === part) return { part, cam: window.__gb.stageToCamera(x, y) }; }
+        return null; });
+      if (!spot) fail("✌️ focus: no part found");
+      else {
+        const frames = []; let t = 100;
+        for (let e = 0; e < 1300; e += 16) frames.push({ t: t + e, hands: [at(spot.cam.x - (e > 600 ? 0.08 * Math.min(1, (e - 600) / 500) : 0), spot.cam.y)] });
+        t += 1300; for (let e = 0; e < 800; e += 16) frames.push({ t: t + e, hands: [] });
+        await p7.evaluateOnNewDocument((c) => { window.__injectClip = c; }, { name: "injected", fps: 60, video: { width: 1280, height: 720 }, frames });
+        await p7.goto(BASE + "/?clip=injected&apart=1", { waitUntil: "load" });
+        await p7.waitForFunction(() => window.__gb?.clipDone || window.__gb?.state === "error", { timeout: 90000 });
+        await new Promise((r) => setTimeout(r, 1000));
+        const g = await p7.evaluate(() => ({ sel: window.__gb.selected, zoom: window.__gb.zoom, off: window.__gb.offset.x,
+          dis: document.querySelector("#frame-host iframe").contentDocument.documentElement.dataset.dissolve, ev: window.__gb.events.map((e) => e.type) }));
+        await p7.screenshot({ path: ".smoke/app-focus.png" });
+        g.sel === spot.part && g.zoom === 1.5 && g.dis === "1.00" && g.off < -0.03
+          ? pass(`✌️ on "${spot.part}" (apart): selected, ${g.zoom}×, the rest is dust (${g.dis}) and stays dust after letting go; dragged ${g.off.toFixed(2)}`)
+          : fail(`✌️ focus: ${JSON.stringify({ want: spot.part, ...g, ev: [...new Set(g.ev)] })}`);
+      }
+      await p7.close();
+    }
     // the cheat-sheet: 3 s after the last hand (the clip above has ended)
     await page.waitForFunction(() => window.__gb.cheat, { timeout: 5000 }).then(() => pass("app: gesture cheat-sheet shows after 3 s with no hand"), () => fail("app: cheat-sheet never showed"));
   } else fail("app checks skipped: run `npm run objects` first");

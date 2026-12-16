@@ -32,6 +32,9 @@ export const SHAPE = {
                       // when it was a one-hand pinch,
                       // through the real app ended at 1× after reaching 3×)
   gapSmooth: 0.5,     // low-pass on the distance between the two fingertips while grabbed
+  zoomDead: 0.1,      // two-finger zoom: the distance must change by 10% before any zoom (Eric: "less sensitive") [agent]
+  zoomGain: 0.6,      // ...zoom = start zoom × (distance ratio)^0.6: doubling the distance gives ≈ 1.5× [agent]
+  focusZoom: 1.5,     // ✌️ grab on one part of the taken-apart object: select it and zoom to this (others turn to dust)
   aspect: 16 / 9,     // camera frame width ÷ height: angles between fingertips are measured in real proportions
   turnSmooth: 0.5,    // two-hand turn: low-pass on the steering-wheel angle
   turnStep: 0.01,     // ...send a turn once it adds up to this (radians, ≈ 0.6°)
@@ -133,7 +136,7 @@ export const GHOST_DIST = 0.1;
 
 // the two-hand grab. Zoom follows the fingertips' DISTANCE from a reference: spread → in, squeeze → out, from whatever
 // zoom is on screen. At 1× or 3× the reference moves with the fingers, so the very next squeeze (or spread) acts at once.
-type Grab = { a: 0 | 1; b: 0 | 1; anchor: string; dist: number; ref: number; zoomAtRef: number; factor: number; hist: { t: number; factor: number }[] };
+type Grab = { a: 0 | 1; b: 0 | 1; anchor: string; live: boolean; dist: number; ref: number; zoomAtRef: number; factor: number; hist: { t: number; factor: number }[] };
 const indexOut = (g: Gesture) => g === "point" || g === "pinch";   // thumb near or not: the index is what touches
 
 /** On release, keep the zoom from `releaseMs` before the grab let go (at `end`), if the last moment changed it. */
@@ -319,6 +322,13 @@ export function createProcessor(): GestureProcessor {
           if (t - h.armSince >= TIMING.dwell) {
             const zero = { x: 0, y: 0, yaw: 0, pitch: 0, roll: 0 };
             hold = { id: h.id, kind, palm: palmCentre(hi.landmarks), angle: handAngle(hi.landmarks), acc: { ...zero }, sent: { ...zero }, hist: [{ t, ...zero }] };
+            // ✌️ on ONE part of the taken-apart object (Eric, 2026-12-16): that part is selected and magnified to 1.5×,
+            // which turns every other part to dust; they come back only when you zoom out again
+            const part = f.part?.[h.id];
+            if (kind === "move" && part && part !== "object") {
+              if (part !== selected) { commands.push({ type: "select", target: part }); selected = part; }
+              if (zoom < SHAPE.focusZoom) { zoom = SHAPE.focusZoom; commands.push({ type: "zoom", factor: zoom, anchor: part }); }
+            }
             h.phase = { kind: "idle" }; h.armSince = null;
             for (const o of hands.values()) if (o.id !== h.id) o.phase = { kind: "idle" };
             break;
@@ -339,7 +349,12 @@ export function createProcessor(): GestureProcessor {
           // zoom from the distance between the fingertips (real proportions, like the angle)
           const sep = Math.hypot((b.cursor.x - a.cursor.x) * SHAPE.aspect, b.cursor.y - a.cursor.y);
           twist.dist += (Math.max(0.02, sep) - twist.dist) * SHAPE.gapSmooth;
-          const want = twist.zoomAtRef * (twist.dist / twist.ref), factor = Math.min(ZOOM.max, Math.max(ZOOM.min, want));
+          // less sensitive (Eric, 2026-12-16): nothing happens until the fingers have moved ±zoomDead of their start
+          // distance (so settling the grab doesn't zoom), and then the zoom follows the distance to the power zoomGain
+          // (doubling the distance gives 2^0.6 ≈ 1.5×, not 2×)
+          if (!twist.live && Math.abs(twist.dist / twist.ref - 1) >= SHAPE.zoomDead) { twist.live = true; twist.ref = twist.dist; }
+          const want = twist.live ? twist.zoomAtRef * Math.pow(twist.dist / twist.ref, SHAPE.zoomGain) : twist.factor;
+          const factor = Math.min(ZOOM.max, Math.max(ZOOM.min, want));
           if (factor !== want) { twist.ref = twist.dist; twist.zoomAtRef = factor; }                   // at a limit: re-anchor
           if (Math.abs(factor - twist.factor) >= 0.01) {
             twist.factor = zoom = factor; twist.hist.push({ t, factor });
@@ -355,7 +370,7 @@ export function createProcessor(): GestureProcessor {
             const [a, b] = pointing.sort((x, y) => x.cursor.x - y.cursor.x);   // a = the left fingertip
             const d0 = Math.max(0.02, Math.hypot((b.cursor.x - a.cursor.x) * SHAPE.aspect, b.cursor.y - a.cursor.y));
             // the zoom anchors on what you selected by pointing first; nothing selected = the whole object
-            twist = { a: a.id, b: b.id, anchor: selected ?? "object", dist: d0, ref: d0, zoomAtRef: zoom, factor: zoom, hist: [{ t, factor: zoom }] };
+            twist = { a: a.id, b: b.id, anchor: selected ?? "object", live: false, dist: d0, ref: d0, zoomAtRef: zoom, factor: zoom, hist: [{ t, factor: zoom }] };
             twistArm = null;
             for (const h of [a, b]) h.phase = { kind: "idle" };
           }

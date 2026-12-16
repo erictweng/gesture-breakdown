@@ -200,16 +200,17 @@ async function main() {
     // A pointing or pinching fingertip names the exact part under it. A fist or palm acts on the WHOLE object, and a
     // palm is big: anywhere inside the object's footprint counts as "on the object", including the gaps between
     // pieces once it's apart (clip 08: a palm resting on the exploded object must not reset the zoom) [agent].
-    const over: FrameIn["over"] = {}, inside: Record<number, boolean> = {};
+    const over: FrameIn["over"] = {}, inside: Record<number, boolean> = {}, part: Record<number, string | null> = {};
     for (const h of hands) {
       inside[h.id] = !!(bridge.ready && bridge.picked.get(`h${h.id}`)?.inside);
       const p = bridge.ready ? bridge.picked.get(`h${h.id}`) : undefined, shape = lastGesture.get(h.id);
       // ✌️ and pinky also touch the footprint: they move / turn the whole object
       over[h.id] = !p ? null : footprintShape(shape) ? (p.inside ? "object" : null) : p.part;
+      part[h.id] = p?.part ?? null;
     }
     // zoom: the scene's zoom, so a pinch carries on from what's on screen (also after a mouse zoom or a new object)
     // selected: the zoom anchors on it (a part zoomed into turns the others to dust)
-    const out = proc.step({ t, hands, over, inside, zoom: bridge.zoom, selected: gb.selected });
+    const out = proc.step({ t, hands, over, inside, part, zoom: bridge.zoom, selected: gb.selected });
     if (trace) trace.push({ t: Math.round(t), h: out.hands.map((h) => `${h.id}:${h.gesture}@${over[h.id] ?? "-"}`).join(" "), a: out.active });
     lastGesture.clear(); for (const h of out.hands) lastGesture.set(h.id, h.gesture);
     for (const c of out.commands) route(c, t);

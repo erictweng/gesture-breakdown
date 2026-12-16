@@ -90,6 +90,11 @@ read as the cursor "teleporting".
      (time constant 0.9 s) [agent: gain, friction]. One spin per stroke; the swing back within 0.6 s is ignored, so
      waving back and forth keeps adding speed one way. For 1 s after a wave the palm can't start a fist⇄palm hold
      or a reset; a reset also needs the palm held *still*.
+   - **✌️ on one part (object taken apart) — Eric (2026-12-16):** that part is selected and magnified to 1.5× (or kept,
+     if already more), so every other part turns to dust; then it drags as below. The dust stays after letting go;
+     the parts come back only on zooming out (two-finger squeeze, or the palm reset).
+   - **Zoom less sensitive — Eric (2026-12-16):** the fingertips' distance must change 10% before any zoom, then zoom
+     = start zoom × (distance ratio)^0.6, so doubling the distance gives ≈ 1.5× instead of 2× [agent: 10%, 0.6].
    - **✌️ drag:** index + middle out (ring and pinky curled), fingertips inside the object's footprint for 0.3 s →
      the object follows the palm (1:1 on screen) until the shape breaks; the last 0.1 s before letting go is undone.
      Its middle can't leave the window.

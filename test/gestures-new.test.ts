@@ -56,23 +56,26 @@ describe("two-hand zoom: both index fingertips on the object, spread = in, toget
     const a = (deg * Math.PI) / 180, r = sep / 2, cx = 0.5, cy = 0.35, dx = (Math.cos(a) * r) / (16 / 9), dy = Math.sin(a) * r;
     return [pointAt(cx - dx, cy - dy, 0), pointAt(cx + dx, cy + dy, 1)];
   };
-  it("spread to twice the distance → 2×, then back together → 1×", () => {
+  // less sensitive (Eric): a 10% dead zone, then zoom = (distance ratio)^0.6 — so twice the distance ≈ 1.43× from the
+  // dead zone's edge (0.165 → 0.3: (0.3 / 0.165)^0.6)
+  it("spread to twice the distance → ≈ 1.43× (was 2×), then back together → 1×", () => {
     const r = run([{ ms: 500, hands: () => two(0.15) }, { ms: 800, hands: (k) => two(lerp(0.15, 0.3, k)) }, { ms: 300, hands: () => two(0.3) },
       { ms: 800, hands: (k) => two(lerp(0.3, 0.15, k)) }, { ms: 300, hands: () => two(0.15) }]);
-    expect(Math.max(...r.zooms.map((z) => z.factor))).toBeCloseTo(2, 1);
+    expect(Math.max(...r.zooms.map((z) => z.factor))).toBeCloseTo(Math.pow(0.3 / 0.165, 0.6), 1);
     expect(r.lastZoom).toBeCloseTo(1, 1);
     expect(r.zooms.every((z) => z.anchor === "object")).toBe(true);      // nothing selected: the whole object
   });
   it("Eric's case: at 3×, grab, spread (stays 3×), then bring together → zooms out at once", () => {
     const r = run([{ ms: 500, hands: () => two(0.15) }, { ms: 600, hands: (k) => two(lerp(0.15, 0.4, k)) }, { ms: 600, hands: (k) => two(lerp(0.4, 0.2, k)) }, { ms: 300, hands: () => two(0.2) }], { zoom: 3 });
     expect(Math.max(...r.zooms.map((z) => z.factor))).toBeLessThanOrEqual(3);
-    expect(r.lastZoom).toBeCloseTo(1.5, 1);
+    expect(r.lastZoom).toBeCloseTo(3 * Math.pow(0.5, 0.6), 1);          // half the distance: 3 × 0.5^0.6 ≈ 1.98
   });
   it("a second grab carries on from the first one's zoom", () => {
     const r = run([{ ms: 500, hands: () => two(0.15) }, { ms: 600, hands: (k) => two(lerp(0.15, 0.3, k)) }, { ms: 400, hands: () => two(0.3) },
       { ms: 700, hands: () => [] }, { ms: 500, hands: () => two(0.2) }, { ms: 600, hands: (k) => two(lerp(0.2, 0.25, k)) }, { ms: 300, hands: () => two(0.25) }]);
-    expect(Math.min(...r.zooms.filter((z) => z.t > 2400).map((z) => z.factor))).toBeGreaterThan(1.8);
-    expect(r.lastZoom).toBeCloseTo(2 * 0.25 / 0.2, 1);
+    const first = Math.pow(0.3 / 0.165, 0.6);
+    expect(Math.min(...r.zooms.filter((z) => z.t > 2400).map((z) => z.factor))).toBeGreaterThan(first - 0.05);
+    expect(r.lastZoom).toBeCloseTo(first * Math.pow(0.25 / 0.22, 0.6), 1);
   });
   it("the zoom anchors on the part selected first (by pointing), not on whatever the fingers land on", () => {
     const p = createProcessor(); let t = 0; const zooms: Command[] = [];
@@ -85,6 +88,10 @@ describe("two-hand zoom: both index fingertips on the object, spread = in, toget
     expect(z.length).toBeGreaterThan(0);
     expect(new Set(z.map((c) => c.anchor))).toEqual(new Set(["speaker"]));
     expect(zooms.some((c) => c.type === "select")).toBe(false);          // two fingers on it is a grab, not a select
+  });
+  it("small wobbles while grabbed (±8% of the distance) don't zoom at all", () => {
+    const r = run([{ ms: 500, hands: () => two(0.2) }, { ms: 2000, hands: (k) => two(0.2 * (1 + 0.08 * Math.sin(k * 20))) }]);
+    expect(r.zooms).toEqual([]);
   });
   it("one finger off the object: no grab, no zoom", () => {
     const p = createProcessor(); let t = 0; const out: Command[] = [];
@@ -152,6 +159,31 @@ describe("✌️ drag: index + middle on the object for 0.3 s, then the object f
       { ms: 96, hands: (k) => [shapeAt(VICTORY, 0.6, 0.5 + 0.3 * k)] }, { ms: 600, hands: () => [] }]);
     const m = sum(r.out, "move");
     expect(m.dx).toBeCloseTo(0.1, 1); expect(Math.abs(m.dy)).toBeLessThan(0.03);
+  });
+});
+
+describe("✌️ on one part of the taken-apart object: select it, zoom to 1.5× (the others turn to dust), then drag", () => {
+  const go = (zoom0: number) => {
+    const p = createProcessor(), out: Command[] = []; let t = 0;
+    for (let e = 0; e < 1200; e += 16, t += 16) {
+      const x = e < 500 ? 0.5 : 0.5 - 0.1 * Math.min(1, (e - 500) / 500), hands = [shapeAt(VICTORY, x, 0.5)];
+      out.push(...p.step({ t, hands, over: { 0: "object" }, inside: { 0: true }, part: { 0: "speaker" }, zoom: t === 0 ? zoom0 : undefined }).commands);
+    }
+    return out;
+  };
+  it("selects the part, zooms to 1.5× on it, and still drags", () => {
+    const out = go(1);
+    expect(out.filter((c) => c.type === "select")).toEqual([{ type: "select", target: "speaker" }]);
+    expect(out.filter((c) => c.type === "zoom")).toEqual([{ type: "zoom", factor: 1.5, anchor: "speaker" }]);
+    expect(sum(out, "move").dx).toBeCloseTo(-0.1, 1);
+  });
+  it("already zoomed past 1.5×: keeps that zoom", () => {
+    expect(go(2).filter((c) => c.type === "zoom")).toEqual([]);
+  });
+  it("on the whole object (no part under it): just drags", () => {
+    const p = createProcessor(), out: Command[] = []; let t = 0;
+    for (let e = 0; e < 1200; e += 16, t += 16) out.push(...p.step({ t, hands: [shapeAt(VICTORY, 0.5 - 0.1 * Math.max(0, (e - 500) / 700), 0.5)], over: { 0: "object" }, inside: { 0: true }, part: { 0: "object" } }).commands);
+    expect(out.some((c) => c.type === "zoom" || c.type === "select")).toBe(false);
   });
 });
 

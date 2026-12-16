@@ -31,6 +31,8 @@ export type FrameIn = {
   inside?: Record<number, boolean>;
   /** Optional: the zoom on screen now (1..3), when something other than this processor changed it. */
   zoom?: number;
+  /** Optional: hand id → the exact part under its cursor (even for shapes that touch the footprint, like ✌️). */
+  part?: Record<number, string | null>;
   /** Optional: what is selected now (a part id, "object", or null), so the zoom anchors on the app's selection. */
   selected?: string | null;
 };
