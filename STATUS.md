@@ -1,6 +1,6 @@
 # Status
 
-**2026-12-16: M3 built (agent).** PR stacked on nothing (base main); needs the renderer `m16-zoom` PR merged first.
+**2026-12-16: M3 built (agent).** PR #4 (base main) needs the renderer `m16-zoom` PR merged first.
 
 - Merged renderer #16, #2 (M1), #3 (M2). The renderer pin points at branch `m16-zoom` until that PR merges.
 - Zoom (pinch, chip, palm reset), mouse fallback (camera blocked / missing / busy / model failed / `?mouse=1`),
