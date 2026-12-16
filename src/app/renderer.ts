@@ -30,9 +30,10 @@ export class RendererBridge {
     });
   }
 
-  load(objectId: string) {
-    this.ready = false; this.picked.clear(); this.together = 1; this.hover = { part: null, detail: null };
-    this.frame.src = `/objects/${encodeURIComponent(objectId)}/index.html?live=1&whole=1`;
+  /** whole = start assembled (the app's normal start); false starts apart (tests of reassemble). */
+  load(objectId: string, whole = true) {
+    this.ready = false; this.picked.clear(); this.together = whole ? 1 : 0; this.hover = { part: null, detail: null };
+    this.frame.src = `/objects/${encodeURIComponent(objectId)}/index.html?live=1${whole ? "&whole=1" : ""}`;
   }
   private post(m: object) { if (this.ready) this.frame.contentWindow?.postMessage({ source: "ar-player", ...m }, "*"); }
   /** Ask what is under (x, y); the answer lands in picked.get(channel) a frame later. */

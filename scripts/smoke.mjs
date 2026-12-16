@@ -68,6 +68,14 @@ try {
     await page.waitForFunction(() => window.__gb?.clipDone || window.__gb?.state === "error", { timeout: 90000 });
     const n = await page.evaluate(() => window.__gb.events.filter((e) => e.type === "select").length);
     n === 0 ? pass("app: a hand held beside the object (clip 10) selects nothing") : fail(`app: clip 10 selected ${n} time(s)`);
+    for (const [clip, want, together] of [["04-disassemble", "disassemble", 0], ["06-reassemble", "reassemble", 1]]) {
+      await page.goto(BASE + `/?clip=${clip}${clip.startsWith("06") ? "&apart=1" : ""}`, { waitUntil: "load" });
+      await page.waitForFunction(() => window.__gb?.clipDone || window.__gb?.state === "error", { timeout: 90000 });
+      await new Promise((r) => setTimeout(r, 1200));   // the 900 ms glide settles
+      const g = await page.evaluate(() => ({ ev: window.__gb.events.map((e) => e.type), together: window.__gb.together }));
+      g.ev.includes(want) && g.together === together ? pass(`app: clip ${clip} → ${want}, renderer reports together=${together}`)
+        : fail(`app: clip ${clip} gave [${g.ev.join(", ")}], together=${g.together}`);
+    }
   } else fail("app checks skipped: run `npm run objects` first");
 
   errors.length ? fail(`page errors: ${errors.join(" | ")}`) : pass("no page errors");

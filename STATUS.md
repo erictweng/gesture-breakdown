@@ -1,7 +1,8 @@
 # Status
 
-**2026-12-15: M1 built (PR), renderer PR open. M0 merged.** Spent-shape rule locked (Eric: a).
+**2026-12-16: M2 built by the agent (Eric: "just run it" → build + walkthrough).** PR stacked on M1 (#2) and renderer #16.
 
-- App at `/`: whole object, hand cursor, 0.3 s point → highlight + name card, object picker. `?clip=` replays clips.
-- `npm test` 12/12 unit + harness (clip tests red until M2); `npm run smoke` 10/10.
-- Next: Eric merges the renderer PR (agent re-pins), tries `/` live, merges M1; M2 (Eric) can start any time.
+- Processor passes all 12 clips + 37 distortion tests + 3 deliberately changed clips; `npm run smoke` 12/12
+  (clip 04 explodes and clip 06 reassembles the real renderer scene).
+- Cursor only for point/pinch (Eric 1a). The app uses the real processor by default.
+- Next: Eric tries it live and merges #16 → #2 → M2; then M3 (zoom wiring, mouse fallback, edge-case states).

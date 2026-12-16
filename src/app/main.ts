@@ -12,7 +12,7 @@ import { cameraSource, clipSource, type Source } from "./source";
 const $ = (id: string) => document.getElementById(id)!;
 const params = new URLSearchParams(location.search);
 type Ev = { t: number; type: string; target?: string };
-const gb = ((window as any).__gb = { state: "loading", frames: 0, fps: 0, object: "", events: [] as Ev[], hover: null as { part: string | null; title: string | null } | null, cursors: {} as Record<number, { x: number; y: number }>, hold: null as { gesture: string; target: string; p: number } | null, clipDone: false, error: "" });
+const gb = ((window as any).__gb = { together: 1 as 0 | 1, state: "loading", frames: 0, fps: 0, object: "", events: [] as Ev[], hover: null as { part: string | null; title: string | null } | null, cursors: {} as Record<number, { x: number; y: number }>, hold: null as { gesture: string; target: string; p: number } | null, clipDone: false, error: "" });
 
 // ---- stage: the renderer page (1440×960) scaled to fit, with the cursor layer on top ----
 const stage = $("stage"), bridge = new RendererBridge($("frame-host"));
@@ -34,7 +34,7 @@ bridge.onHover = (part: string | null, d: Detail) => {
 // ---- object picker (mouse / keyboard ← →) ----
 const picker = $("object") as HTMLSelectElement;
 let objects: { id: string; name: string }[] = [];
-const choose = (id: string) => { gb.object = id; picker.value = id; bridge.load(id); selected = null; bridge.onHover(null, null);
+const choose = (id: string) => { gb.object = id; picker.value = id; bridge.load(id, params.get("apart") !== "1"); selected = null; bridge.onHover(null, null);
   const u = new URL(location.href); u.searchParams.set("object", id); history.replaceState(null, "", u); };
 picker.onchange = () => choose(picker.value);
 addEventListener("keydown", (e) => {
@@ -72,10 +72,11 @@ async function main() {
   }
   const preview = $("preview") as HTMLCanvasElement, pctx = preview.getContext("2d")!;
   preview.width = source.width; preview.height = source.height;
-  $("mode").textContent = `${source.kind === "clip" ? `replaying ${clip}` : "camera"} · ${params.get("proc") === "eric" ? "your processor" : "M1 stand-in"}`;
+  $("mode").textContent = `${source.kind === "clip" ? `replaying ${clip}` : "camera"}${params.get("proc") === "standin" ? " · M1 stand-in" : ""}`;
 
-  // ?proc=eric runs YOUR processor (src/processor) instead of the M1 stand-in. M3 makes that the default.
-  const proc = params.get("proc") === "eric" ? createProcessor() : createStandIn(), t0 = performance.now();
+  // the real processor (src/processor, M2); ?proc=standin brings back the M1 stand-in for comparison
+  const standin = params.get("proc") === "standin";
+  const proc = standin ? createStandIn() : createProcessor(), t0 = performance.now();
   const filters = new Map<number, OneEuro2>();
   const dwell = new Map<number, { target: string | null; since: number }>();
   let lastSeen = -Infinity, sawHand = false;
@@ -119,7 +120,7 @@ async function main() {
     if (hands.length) { lastSeen = now; sawHand = true; }
     $("lost").hidden = !(sawHand && now - lastSeen > TIMING.lostFreeze);
     $("fps").textContent = `${fps} fps`;
-    gb.frames++; gb.fps = fps;
+    gb.frames++; gb.fps = fps; gb.together = bridge.together;
   });
 }
 
