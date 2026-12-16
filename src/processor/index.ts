@@ -27,6 +27,12 @@ export const SHAPE = {
   pinchClosed: 0.35,  // thumb tip ↔ index tip closer than this starts a pinch                (pinch ≈ 0.13)
   pointGap: 0.45,     // ...and a point keeps them at least this far apart                    (point ≈ 0.83)
   stableMs: 60,       // a shape must last this long before it counts
+  graceMs: 150,       // continuous commands are shown this late; a release drops what's still waiting (see GRACE)
+  releaseLead: 80,    // the exit starts about this long before the release is seen (fingers curl before the label flips)
+  exitSpeed: 0.9,     // a hand pulling away faster than this (frame widths/s over 0.1 s) has let go [agent]; placing or
+                      // zooming is slower (the tests' drags run 0.17–0.3 widths/s), pulling a hand away is faster
+  maxMove: 2.5,       // ✌️ drag: never faster than this (frame widths/s), so a tracking glitch can't fling it
+  maxZoomRate: 4,     // two-finger zoom: never faster than this (× per second, either way)
   releaseMs: 250,     // letting go of a grab (a finger curling, or a hand dropping out of view) moves that fingertip in
                       // its last ~0.1–0.2 s: on release the zoom goes back to what it was this long before (clip 09,
                       // when it was a one-hand pinch,
@@ -119,15 +125,23 @@ type Hand = {
   stopFor: number | null;                           // the palm (its shapeSince) that already stopped a spin
   waved: boolean;                                   // waved and hasn't shown another shape since: can't stop its own spin
   armSince: number | null;                          // ✌️ / pinky on the object since (hold-grab dwell)
+  spentHold: boolean;                               // left a grab by pulling away fast: no new grab until it shows another shape
 };
 
 // a one-hand hold-grab: ✌️ = drag, pinky = fine turn. `cum` = everything sent so far (to undo the last moment).
-type Hold = { id: 0 | 1; kind: "move" | "tilt"; palm: { x: number; y: number }; angle: number;
+type Hold = { id: 0 | 1; kind: "move" | "tilt"; palm: { x: number; y: number }; angle: number; at: number;
+  shown: { x: number; y: number; yaw: number; pitch: number; roll: number };   // what has actually been sent out
   acc: { x: number; y: number; yaw: number; pitch: number; roll: number };
   sent: { x: number; y: number; yaw: number; pitch: number; roll: number };
   hist: { t: number; x: number; y: number; yaw: number; pitch: number; roll: number }[] };
 const handAngle = (l: Pt[]) => Math.atan2(l[L.middle_mcp].y - l[L.wrist].y, (l[L.middle_mcp].x - l[L.wrist].x) * SHAPE.aspect);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+/** how fast the palm moved over the last ~0.1 s, in frame widths per second (real proportions) */
+const speedOf = (h: { palms: { x: number; y: number; t: number }[] }, t: number) => {
+  const now = h.palms[h.palms.length - 1], from = h.palms.find((p) => t - p.t <= 100);
+  if (!now || !from || now.t - from.t < 50) return 0;
+  return Math.hypot(now.x - from.x, (now.y - from.y) / SHAPE.aspect) / ((now.t - from.t) / 1000);
+};
 
 const opposite = (s: Shape2): Shape2 => (s === "fist" ? "open_palm" : "fist");
 /** Busy = mid-gesture, which is what "in control" means. Pointing at empty space isn't a gesture yet. */
@@ -140,13 +154,21 @@ export const GHOST_DIST = 0.1;
 
 // the two-hand grab. Zoom follows the fingertips' DISTANCE from a reference: spread → in, squeeze → out, from whatever
 // zoom is on screen. At 1× or 3× the reference moves with the fingers, so the very next squeeze (or spread) acts at once.
-type Grab = { a: 0 | 1; b: 0 | 1; anchor: string; live: boolean; dist: number; ref: number; zoomAtRef: number; factor: number; hist: { t: number; factor: number }[] };
+type Grab = { a: 0 | 1; b: 0 | 1; anchor: string; live: boolean; shown: number; dist: number; ref: number; zoomAtRef: number; factor: number; hist: { t: number; factor: number }[] };
 const indexOut = (g: Gesture) => g === "point" || g === "pinch";   // thumb near or not: the index is what touches
 
 /** On release, keep the zoom from `releaseMs` before the grab let go (at `end`), if the last moment changed it. */
+// GRACE (Eric, 2026-12-16: "the item briefly follows my fingers … zooms in and then zooms out just briefly"): the
+// camera can't see a finger lift, only its after-effects (the hand pulling away, fingers curling), so the last
+// moment of every hold gesture is the user LEAVING it. Continuous commands (zoom, move, tilt) are therefore shown
+// `graceMs` late; when a gesture ends, what's still waiting is dropped — the exit motion is never shown, so there is
+// nothing to undo (the old undo-after-the-fact was itself the in-then-out bounce).
+type Pending = { t: number; src: "zoom" | "hold"; cmd: Command };
+/** On release: the zoom to keep = the one shown for `end` (only differs if the release was seen later than the grace). */
 function release(p: Grab, end: number, out: Command[]) {
-  const before = [...p.hist].reverse().find((e) => e.t <= end - SHAPE.releaseMs)?.factor ?? p.hist[0].factor;
-  if (Math.abs(before - p.factor) >= 0.05) { p.factor = before; out.push({ type: "zoom", factor: before, anchor: p.anchor }); }
+  const keep = [...p.hist].reverse().find((e) => e.t <= end)?.factor ?? p.hist[0].factor;
+  if (Math.abs(keep - p.shown) >= 0.02) { p.shown = keep; out.push({ type: "zoom", factor: keep, anchor: p.anchor }); }
+  p.factor = p.shown;
 }
 
 export function createProcessor(): GestureProcessor {
@@ -160,6 +182,9 @@ export function createProcessor(): GestureProcessor {
   let twistArm: number | null = null;
   let twist: Grab | null = null;
   let hold: Hold | null = null;
+  let pending: Pending[] = [];
+  const later = (src: Pending["src"], cmd: Command, t: number) => pending.push({ t, src, cmd });
+  const drop = (src: Pending["src"]) => { pending = pending.filter((p) => p.src !== src); };
 
   return {
     step(f: FrameIn): StepOut {
@@ -183,7 +208,7 @@ export function createProcessor(): GestureProcessor {
         let h = hands.get(hi.id);
         if (!h) {
           h = { id: hi.id, firstSeen: t, lastSeen: t, raw: "none", rawSince: t, shape: "none", shapeSince: t, cursor: { x: 0, y: 0 }, trail: [], phase: { kind: "idle" }, spent: null,
-            palms: [], stroke: false, wave: null, armSince: null, stopFor: null, waved: false };
+            palms: [], stroke: false, wave: null, armSince: null, stopFor: null, waved: false, spentHold: false };
           hands.set(hi.id, h);
         }
         h.lastSeen = t;
@@ -233,6 +258,7 @@ export function createProcessor(): GestureProcessor {
         // stop: while it spins, an open palm put up and held still (≥ 0.3 s) brakes it (Eric, 2026-12-16). The hand
         // that waved can't stop its own spin until it has shown some other shape (or left view) [agent]
         if (h.waved && h.shape !== "open_palm" && h.shape !== "none") h.waved = false;
+        if (h.spentHold && !indexOut(h.shape) && h.shape !== "victory" && h.shape !== "pinky" && h.shape !== "none") h.spentHold = false;
         if (f.spinning && h.shape === "open_palm" && !h.stroke && !moving && !h.waved && t - h.shapeSince >= SHAPE.stopHoldMs
             && h.stopFor !== h.shapeSince && !(h.wave && t - h.wave.t < SHAPE.waveQuietMs + 100)) {
           commands.push({ type: "stopSpin" }); h.stopFor = h.shapeSince;
@@ -297,43 +323,50 @@ export function createProcessor(): GestureProcessor {
       if (hold) {
         const h = hands.get(hold.id), seen = !!h && live.some((k) => k.id === hold!.id);
         const want = hold.kind === "move" ? "victory" : "pinky";
-        if (!h || !seen || h.shape !== want) {
-          // let go: undo what the last moment did (a finger curling or the hand dropping moves the palm)
-          const end = (seen ? h!.rawSince : h?.lastSeen ?? t) - SHAPE.holdRelease;
+        const exiting = !!h && seen && speedOf(h, t) > SHAPE.exitSpeed;            // pulled away fast: let go now
+        if (!h || !seen || h.shape !== want || exiting) {
+          // let go: drop what's still waiting (the exit, never shown); if the release was seen later than the grace,
+          // put back the little that was shown after the exit began
+          drop("hold");
+          const end = (exiting ? t - 100 : seen ? h!.rawSince : h?.lastSeen ?? t) - SHAPE.releaseLead;
           const back = [...hold.hist].reverse().find((e) => e.t <= end) ?? hold.hist[0];
-          if (hold.kind === "move") { const dx = back.x - hold.sent.x, dy = back.y - hold.sent.y; if (dx || dy) commands.push({ type: "move", dx, dy }); }
-          else { const y = back.yaw - hold.sent.yaw, p = back.pitch - hold.sent.pitch, r = back.roll - hold.sent.roll; if (y || p || r) commands.push({ type: "tilt", yaw: y, pitch: p, roll: r }); }
-          if (h) h.armSince = null;
+          if (hold.kind === "move") { const dx = back.x - hold.shown.x, dy = back.y - hold.shown.y; if (Math.hypot(dx, dy) > 0.002) commands.push({ type: "move", dx, dy }); }
+          else { const y = back.yaw - hold.shown.yaw, p = back.pitch - hold.shown.pitch, r = back.roll - hold.shown.roll; if (Math.max(Math.abs(y), Math.abs(p), Math.abs(r)) > 0.004) commands.push({ type: "tilt", yaw: y, pitch: p, roll: r }); }
+          if (h) { h.armSince = null; if (exiting) h.spentHold = true; }
           hold = null;
         } else {
           const hi = live.find((k) => k.id === h.id)!, pc = palmCentre(hi.landmarks), k = SHAPE.holdSmooth;
           const nx = hold.palm.x + (pc.x - hold.palm.x) * k, ny = hold.palm.y + (pc.y - hold.palm.y) * k;
-          const dx = nx - hold.palm.x, dy = ny - hold.palm.y; hold.palm = { x: nx, y: ny };
+          let dx = nx - hold.palm.x, dy = ny - hold.palm.y;
+          const cap = SHAPE.maxMove * Math.max(0.016, (t - hold.at) / 1000), mag = Math.hypot(dx, dy);
+          if (mag > cap) { dx *= cap / mag; dy *= cap / mag; }
+          hold.palm = { x: hold.palm.x + dx, y: hold.palm.y + dy }; hold.at = t;
           const ang = hold.angle + wrap(handAngle(hi.landmarks) - hold.angle) * k, da = wrap(ang - hold.angle); hold.angle = ang;
           const a = hold.acc;
           if (hold.kind === "move") {
             a.x += dx; a.y += dy;
-            if (Math.hypot(a.x, a.y) >= SHAPE.moveStep) { commands.push({ type: "move", dx: a.x, dy: a.y }); hold.sent.x += a.x; hold.sent.y += a.y; a.x = a.y = 0; }
+            if (Math.hypot(a.x, a.y) >= SHAPE.moveStep) { later("hold", { type: "move", dx: a.x, dy: a.y }, t); hold.sent.x += a.x; hold.sent.y += a.y; a.x = a.y = 0; }
           } else {
             // the front follows the hand: left → turns left (yaw > 0), down → tips down (pitch > 0), twist → rolls
             a.yaw += -dx * SHAPE.aspect * SHAPE.tiltGain; a.pitch += dy * SHAPE.tiltGain; a.roll += da * SHAPE.rollGain;
             if (Math.max(Math.abs(a.yaw), Math.abs(a.pitch), Math.abs(a.roll)) >= SHAPE.tiltStep) {
-              commands.push({ type: "tilt", yaw: a.yaw, pitch: a.pitch, roll: a.roll });
+              later("hold", { type: "tilt", yaw: a.yaw, pitch: a.pitch, roll: a.roll }, t);
               hold.sent.yaw += a.yaw; hold.sent.pitch += a.pitch; hold.sent.roll += a.roll; a.yaw = a.pitch = a.roll = 0;
             }
           }
-          hold.hist.push({ t, ...hold.sent }); while (hold.hist.length > 2 && t - hold.hist[1].t > 4 * SHAPE.holdRelease) hold.hist.shift();
+          hold.hist.push({ t, ...hold.sent }); while (hold.hist.length > 2 && t - hold.hist[1].t > 4 * SHAPE.graceMs) hold.hist.shift();
         }
       }
       if (!hold && !twist) {
         for (const hi of live) {
           const h = hands.get(hi.id)!, kind = h.shape === "victory" ? "move" : h.shape === "pinky" ? "tilt" : null;
           const onIt = f.inside?.[h.id] ?? (f.over[h.id] ?? null) !== null;
+          if (h.spentHold && (kind || indexOut(h.shape))) { h.armSince = null; continue; }
           if (!kind || !onIt || (active !== null && active !== h.id)) { h.armSince = null; continue; }
           if (h.armSince === null) h.armSince = t;
           if (t - h.armSince >= TIMING.dwell) {
             const zero = { x: 0, y: 0, yaw: 0, pitch: 0, roll: 0 };
-            hold = { id: h.id, kind, palm: palmCentre(hi.landmarks), angle: handAngle(hi.landmarks), acc: { ...zero }, sent: { ...zero }, hist: [{ t, ...zero }] };
+            hold = { id: h.id, kind, palm: palmCentre(hi.landmarks), angle: handAngle(hi.landmarks), at: t, acc: { ...zero }, sent: { ...zero }, shown: { ...zero }, hist: [{ t, ...zero }] };
             // ✌️ on ONE part of the taken-apart object (Eric, 2026-12-16): that part is selected and magnified to 1.5×,
             // which turns every other part to dust; they come back only when you zoom out again
             const part = f.part?.[h.id];
@@ -354,9 +387,12 @@ export function createProcessor(): GestureProcessor {
       if (twist) {
         const a = hands.get(twist.a), b = hands.get(twist.b);
         const seen = (h: Hand | undefined) => !!h && live.some((k) => k.id === h.id);
-        if (!a || !b || !indexOut(a.shape) || !indexOut(b.shape) || !seen(a) || !seen(b)) {
-          const end = !seen(a) || !seen(b) ? Math.min(a?.lastSeen ?? t, b?.lastSeen ?? t) : t - SHAPE.stableMs;
-          release(twist, end, commands); zoom = twist.factor; twist = null;
+        const exiting = (!!a && seen(a) && speedOf(a, t) > SHAPE.exitSpeed) || (!!b && seen(b) && speedOf(b, t) > SHAPE.exitSpeed);
+        if (!a || !b || !indexOut(a.shape) || !indexOut(b.shape) || !seen(a) || !seen(b) || exiting) {
+          const end = (exiting ? t - 100 : !seen(a) || !seen(b) ? Math.min(a?.lastSeen ?? t, b?.lastSeen ?? t) : t - SHAPE.stableMs) - SHAPE.releaseLead;
+          drop("zoom"); release(twist, end, commands); zoom = twist.factor;
+          if (exiting) for (const h of [a, b]) if (h) h.spentHold = true;
+          twist = null;
         } else {
           // zoom from the distance between the fingertips (real proportions, like the angle)
           const sep = Math.hypot((b.cursor.x - a.cursor.x) * SHAPE.aspect, b.cursor.y - a.cursor.y);
@@ -366,23 +402,28 @@ export function createProcessor(): GestureProcessor {
           // (doubling the distance gives 2^0.6 ≈ 1.5×, not 2×)
           if (!twist.live && Math.abs(twist.dist / twist.ref - 1) >= SHAPE.zoomDead) { twist.live = true; twist.ref = twist.dist; }
           const want = twist.live ? twist.zoomAtRef * Math.pow(twist.dist / twist.ref, SHAPE.zoomGain) : twist.factor;
-          const factor = Math.min(ZOOM.max, Math.max(ZOOM.min, want));
-          if (factor !== want) { twist.ref = twist.dist; twist.zoomAtRef = factor; }                   // at a limit: re-anchor
+          // never faster than maxZoomRate (a jumpy fingertip can't make it leap)
+          const step = Math.pow(SHAPE.maxZoomRate, Math.max(0.016, (t - twist.hist[twist.hist.length - 1].t) / 1000));
+          const capped = Math.min(twist.factor * step, Math.max(twist.factor / step, want));
+          const factor = Math.min(ZOOM.max, Math.max(ZOOM.min, capped));
+          if (factor !== capped) { twist.ref = twist.dist; twist.zoomAtRef = factor; }                 // at a limit: re-anchor
+          else if (capped !== want) { twist.zoomAtRef = factor / Math.pow(twist.dist / twist.ref, SHAPE.zoomGain); }   // capped: carry on from here
           if (Math.abs(factor - twist.factor) >= 0.01) {
-            twist.factor = zoom = factor; twist.hist.push({ t, factor });
-            while (twist.hist.length > 2 && t - twist.hist[1].t > 2 * SHAPE.releaseMs) twist.hist.shift();
-            commands.push({ type: "zoom", factor, anchor: twist.anchor });
+            twist.factor = zoom = factor;
+            later("zoom", { type: "zoom", factor, anchor: twist.anchor }, t);
           }
+          twist.hist.push({ t, factor: twist.factor });
+          while (twist.hist.length > 2 && t - twist.hist[1].t > 4 * SHAPE.graceMs) twist.hist.shift();
         }
       }
       if (!twist && !hold) {
-        if (pointing.length === 2 && pointing.every(on)) {
+        if (pointing.length === 2 && pointing.every(on) && !pointing.some((h) => h.spentHold)) {
           if (twistArm === null) twistArm = t;
           if (t - twistArm >= TIMING.dwell) {
             const [a, b] = pointing.sort((x, y) => x.cursor.x - y.cursor.x);   // a = the left fingertip
             const d0 = Math.max(0.02, Math.hypot((b.cursor.x - a.cursor.x) * SHAPE.aspect, b.cursor.y - a.cursor.y));
             // the zoom anchors on what you selected by pointing first; nothing selected = the whole object
-            twist = { a: a.id, b: b.id, anchor: selected ?? "object", live: false, dist: d0, ref: d0, zoomAtRef: zoom, factor: zoom, hist: [{ t, factor: zoom }] };
+            twist = { a: a.id, b: b.id, anchor: selected ?? "object", live: false, shown: zoom, dist: d0, ref: d0, zoomAtRef: zoom, factor: zoom, hist: [{ t, factor: zoom }] };
             twistArm = null;
             for (const h of [a, b]) h.phase = { kind: "idle" };
           }
@@ -395,6 +436,13 @@ export function createProcessor(): GestureProcessor {
       for (const h of hands.values()) if (active !== null && h.id !== active && busy(h.phase)) h.phase = { kind: "idle" };
 
       const out: HandOut[] = live.map((hi) => { const h = hands.get(hi.id)!; return { id: h.id, gesture: h.shape, cursor: h.cursor }; });
+      // the grace delay: send what has waited long enough
+      while (pending.length && t - pending[0].t >= SHAPE.graceMs) {
+        const p = pending.shift()!; commands.push(p.cmd);
+        if (p.cmd.type === "zoom" && twist) twist.shown = p.cmd.factor;
+        if (hold && p.src === "hold") { const s = hold.shown, c: any = p.cmd;
+          if (c.type === "move") { s.x += c.dx; s.y += c.dy; } else if (c.type === "tilt") { s.yaw += c.yaw; s.pitch += c.pitch; s.roll += c.roll; } }
+      }
       return { hands: out, active: twist ? twist.a : hold ? hold.id : active, commands, turning: !!twist, mode: twist ? "zoom" : hold ? hold.kind : null };
     },
   };

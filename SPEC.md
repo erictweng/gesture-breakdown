@@ -80,6 +80,15 @@ read as the cursor "teleporting".
    labelled parts — Eric (R3 Q3a).
 4. **Reassemble:** open palm held 0.3 s over the exploded object, then close to fist within 0.6 s → parts glide home
    — Eric (R2 Q4a, R3 Q3a).
+5c. **Grace for every hold gesture — Eric (2026-12-16: "the item briefly follows my fingers … zooms in and then zooms
+   out just briefly … give the user time to break out of the gesture … applied to every gesture"):**
+   - Zoom, ✌️ drag and pinky turn are shown 0.15 s late. When the gesture ends, whatever hasn't been shown yet is
+     thrown away, so the motion of leaving it (fingers curling, the hand pulling away) is never shown. This replaces
+     the old undo-after-release (0.25 s for zoom, 0.1 s for drag), which showed the exit and then snapped back.
+   - A hand moving faster than 0.9 frame widths/s while grabbed has let go (pulling away), even if its shape still
+     reads as the grab; that hand can't start a new grab until it shows another shape [agent: 0.9].
+   - Caps: drag ≤ 2.5 widths/s, zoom ≤ 4× per second, so a tracking glitch can't fling or jump it.
+   - Discrete gestures (select, fist ⇄ palm, wave, reset, stop) already wait for a held shape, so they are unchanged.
 5a. **One-hand moves — Eric (2026-12-16: "Remove using two fingers to spin the object … wave right to left … clockwise
    … hold with two fingers out on top of the object, I can move the object around … pinky … rotate it in any axis"):**
    - **Twist-to-turn is retired.** Two index fingertips on the object only zoom now.

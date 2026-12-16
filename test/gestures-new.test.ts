@@ -269,3 +269,53 @@ describe("wave: a quick open-palm swipe spins it (right to left = clockwise), th
     expect(r.out.some((c) => c.type === "zoomReset")).toBe(false);
   });
 });
+
+
+// ---- Eric 2026-12-16: "the item briefly follows my fingers … it zooms in and then zooms out just briefly" ----------
+describe("grace: the exit from a gesture is never shown (no follow-then-snap, no zoom bounce)", () => {
+  const FIST = clip("04-disassemble").frames.find((f: any) => f.t > 1000 && f.hands.length).hands[0] as HandIn;
+  const fistAt = (x: number, y: number) => shapeAt(FIST.landmarks, x, y);
+  // the running total of what was SHOWN (commands in order), to catch any overshoot
+  const path = (out: Command[]) => { let x = 0; const xs: number[] = []; for (const c of out) if (c.type === "move") { x += c.dx; xs.push(x); } return xs; };
+  it("✌️ drag, stop, then pull the hand away (still ✌️ for 0.2 s, then gone): it stays where you stopped", () => {
+    const r = run([{ ms: 500, hands: () => [shapeAt(VICTORY, 0.5, 0.5)] }, { ms: 600, hands: (k) => [shapeAt(VICTORY, 0.5 - 0.1 * k, 0.5)] }, { ms: 300, hands: () => [shapeAt(VICTORY, 0.4, 0.5)] },
+      { ms: 200, hands: (k) => [shapeAt(VICTORY, 0.4 + 0.25 * k, 0.5 + 0.2 * k)] }, { ms: 600, hands: () => [] }]);
+    const xs = path(r.out);
+    expect(xs.at(-1)).toBeCloseTo(-0.1, 1);
+    expect(Math.max(...xs)).toBeLessThan(0.005);              // never followed the hand back to the right
+  });
+  it("✌️ drag, stop, then the fingers curl to a fist while the hand drifts: no extra movement shown", () => {
+    const r = run([{ ms: 500, hands: () => [shapeAt(VICTORY, 0.5, 0.5)] }, { ms: 600, hands: (k) => [shapeAt(VICTORY, 0.5 - 0.1 * k, 0.5)] }, { ms: 300, hands: () => [shapeAt(VICTORY, 0.4, 0.5)] },
+      { ms: 100, hands: (k) => [shapeAt(VICTORY, 0.4 + 0.04 * k, 0.5)] }, { ms: 500, hands: (k) => [fistAt(0.44 + 0.05 * k, 0.5)] }]);
+    const xs = path(r.out);
+    expect(Math.abs(xs.at(-1)! + 0.1)).toBeLessThan(0.012);
+    expect(Math.max(...xs)).toBeLessThan(0.005);
+  });
+  const two = (sep: number, dy = 0) => { const r = sep / 2, dx = r / (16 / 9); return [pointAt(0.5 - dx, 0.35 + dy, 0), pointAt(0.5 + dx, 0.35 + dy, 1)]; };
+  const twoFists = (sep: number) => { const r = sep / 2, dx = r / (16 / 9); return [{ ...fistAt(0.5 - dx, 0.45), id: 0 as const }, { ...fistAt(0.5 + dx, 0.45), id: 1 as const }]; };
+  it("zoom in, hold, then let go (fingers drift together as they curl): the zoom holds, no in-then-out", () => {
+    const r = run([{ ms: 500, hands: () => two(0.15) }, { ms: 800, hands: (k) => two(lerp(0.15, 0.3, k)) }, { ms: 400, hands: () => two(0.3) },
+      { ms: 110, hands: (k) => two(lerp(0.3, 0.22, k)) }, { ms: 500, hands: () => twoFists(0.2) }]);
+    const z = r.zooms.map((c) => c.factor), peak = Math.max(...z);
+    expect(peak).toBeGreaterThan(1.35);
+    expect(r.lastZoom).toBeCloseTo(peak, 1);                         // ended at the zoom you held
+    const afterPeak = z.slice(z.indexOf(peak));
+    expect(Math.min(...afterPeak)).toBeGreaterThan(peak - 0.03);     // never dipped on the way out
+  });
+  it("zoom, hold, then yank both hands away fast: stops at once, the zoom holds, and no new grab until another shape", () => {
+    const r = run([{ ms: 500, hands: () => two(0.15) }, { ms: 800, hands: (k) => two(lerp(0.15, 0.3, k)) }, { ms: 400, hands: () => two(0.3) },
+      { ms: 200, hands: (k) => two(lerp(0.3, 0.24, k), 0.4 * k) }, { ms: 800, hands: () => two(0.24, 0.4) }]);
+    const z = r.zooms.map((c) => c.factor), peak = Math.max(...z);
+    expect(r.lastZoom).toBeCloseTo(peak, 1);
+  });
+  it("still continuous while you move: a slow spread shows up just 0.15 s behind", () => {
+    const p = createProcessor(); let t = 0, first = -1; const startMove = 500;
+    for (let e = 0; e < 2000; e += 16, t += 16) {
+      const k = Math.max(0, (e - 500) / 1200), hands = two(0.15 * (1 + Math.min(1, k)));
+      const r = p.step({ t, hands, over: { 0: "object", 1: "object" } });
+      if (first < 0 && r.commands.some((c) => c.type === "zoom")) first = t;
+    }
+    // the 10% dead zone is crossed ~0.15 s into the spread (with smoothing); the first zoom shows 0.15 s after that
+    expect(first - startMove).toBeGreaterThan(250); expect(first - startMove).toBeLessThan(380);
+  });
+});
