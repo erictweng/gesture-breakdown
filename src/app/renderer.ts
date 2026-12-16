@@ -77,6 +77,10 @@ export class RendererBridge {
   rotate(delta: number) { this.post({ type: "rotate", delta }); }
   /** a flicked wave: rad/s, slows to a stop (> 0 = clockwise from above) */
   spin(speed: number) { this.post({ type: "spin", speed }); }
+  /** brush to spin: turn the object about its middle (radians; yaw > 0 front moves right, pitch > 0 down) */
+  brush(yaw: number, pitch: number) { this.post({ type: "brush", yaw, pitch }); }
+  /** keep turning at rad/s, slowing to a stop */
+  fling(yaw: number, pitch: number) { this.post({ type: "fling", yaw, pitch }); }
   /** pinky fine turn, radians added */
   tilt(yaw: number, pitch: number, roll: number) { this.post({ type: "tilt", yaw, pitch, roll }); }
   /** is it spinning now (the scene publishes its spin speed) */

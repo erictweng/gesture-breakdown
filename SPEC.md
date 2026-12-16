@@ -92,13 +92,21 @@ read as the cursor "teleporting".
 5a. **One-hand moves — Eric (2026-12-16: "Remove using two fingers to spin the object … wave right to left … clockwise
    … hold with two fingers out on top of the object, I can move the object around … pinky … rotate it in any axis"):**
    - **Twist-to-turn is retired.** Two index fingertips on the object only zoom now.
-   - **Wave = spin (flick):** a quick open-hand swipe anywhere (≥ 0.06 of the frame width sideways within ~0.25 s, at
+   - **Brush to spin — Eric (2026-12-16: "brush to spin … spin upwards and downwards too, so I can see every angle.
+     It should rotate from the center"):** an open hand moving across the object (≥ 0.5 frame widths/s and 0.04
+     of the width within 0.16 s, so a palm resting on it doesn't count) turns the OBJECT about its own middle with
+     the hand: sideways = left/right, up/down = tips it over, no limit, so every side including top and bottom can
+     be seen. 4 rad per frame height of hand movement [agent]. Leaving the object while still moving keeps that
+     speed on both axes and friction slows it (fling). Stopping on it, curling the hand, or lowering it out of view
+     doesn't fling (brush turns are shown 0.15 s late like the other hold gestures, so a lowered hand never turns
+     it). A palm on the object must be held still to start palm → fist. Off-object waving no longer does anything.
+   - ~~**Wave = spin (flick):** a quick open-hand swipe anywhere (≥ 0.06 of the frame width sideways within ~0.25 s, at
      ≥ 0.5 width/s, mostly sideways; the hand only needs to be mostly open, and a few dropped frames mid-swipe are
      bridged; loosened after Eric's first try found nothing fired — his deliberate sweep peaks at ~1 width/s) spins the object around the vertical; right-to-left = clockwise seen from above
      (the front follows the hand). Speed = 2 × the hand's speed (rad/s, cap 8), then friction slows it to a stop
      (time constant 0.9 s) [agent: gain, friction]. One spin per stroke; the swing back within 0.6 s is ignored, so
      waving back and forth keeps adding speed one way. For 1 s after a wave the palm can't start a fist⇄palm hold
-     or a reset; a reset also needs the palm held *still*.
+     or a reset; a reset also needs the palm held *still*.~~ Replaced by brush to spin (Eric, 2026-12-16).
    - **Palm stops a spin — Eric (2026-12-16):** while it spins, an open palm put up and held still for 0.3 s (on the
      object or off it) brakes it to a stop in ~0.25 s, keeping the angle it reached. The hand that waved can't stop
      its own spin just by staying open; it has to show another shape or leave view first [agent]. Fist → palm (take

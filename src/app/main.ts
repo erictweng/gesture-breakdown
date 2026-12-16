@@ -94,9 +94,11 @@ function route(cmd: Command, t: number, by: "hand" | "mouse" = "hand") {
   }
   else if (cmd.type === "zoom") bridge.setZoom(cmd.factor, cmd.anchor);
   else if (cmd.type === "rotate") bridge.rotate(cmd.delta);
-  else if (cmd.type === "spin") {
-    gb.spins++; bridge.spin(cmd.speed);
-    const chip = $("spin"); chip.textContent = cmd.speed > 0 ? "spin ↻" : "spin ↺"; chip.hidden = false;   // so a wave is visibly "seen"
+  else if (cmd.type === "brush") bridge.brush(cmd.yaw, cmd.pitch);
+  else if (cmd.type === "fling" || cmd.type === "spin") {
+    gb.spins++;
+    if (cmd.type === "fling") bridge.fling(cmd.yaw, cmd.pitch); else bridge.spin(cmd.speed);
+    const chip = $("spin"); chip.textContent = "spinning"; chip.hidden = false;   // so a fling is visibly "seen"
     clearTimeout((chip as any)._t); (chip as any)._t = setTimeout(() => (chip.hidden = true), 900);
   }
   else if (cmd.type === "stopSpin") bridge.stopSpin();

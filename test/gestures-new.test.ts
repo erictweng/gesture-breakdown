@@ -208,70 +208,67 @@ describe("pinky fine turn: pinky on the object for 0.3 s; left/right = turn, up/
   });
 });
 
-describe("wave: a quick open-palm swipe spins it (right to left = clockwise), the swing back doesn't count", () => {
-  const swipe = (x0: number, x1: number, ms: number, id: 0 | 1 = 0): Step => ({ ms, hands: (k) => [shapeAt(PALM.landmarks, lerp(x0, x1, k), 0.5, 0, id)], over: null });
-  const spins = (out: Command[]) => out.filter((c): c is Extract<Command, { type: "spin" }> => c.type === "spin").map((c) => c.speed);
-  it("right to left: one clockwise spin (speed > 0); left to right: anticlockwise", () => {
-    const a = spins(run([swipe(0.8, 0.8, 200), swipe(0.8, 0.3, 250), swipe(0.3, 0.3, 300)]).out);
-    expect(a.length).toBe(1); expect(a[0]).toBeGreaterThan(2);
-    const b = spins(run([swipe(0.3, 0.3, 200), swipe(0.3, 0.8, 250), swipe(0.8, 0.8, 300)]).out);
-    expect(b.length).toBe(1); expect(b[0]).toBeLessThan(-2);
+describe("brush to spin: an open hand sweeping across the object turns it with the hand, then keeps turning", () => {
+  // the palm moving from (x0, y0) to (x1, y1); `on` = over the object
+  const sweep = (x0: number, y0: number, x1: number, y1: number, ms: number, on: boolean | ((k: number) => boolean) = true): Step & { onFn: (k: number) => boolean } => ({
+    ms, hands: (k) => [shapeAt(PALM.landmarks, lerp(x0, x1, k), lerp(y0, y1, k))], onFn: typeof on === "function" ? on : () => on });
+  function go(steps: ReturnType<typeof sweep>[], spinning = false) {
+    const p = createProcessor(), out: Command[] = []; let t = 0;
+    for (const s of steps) for (let e = 0; e < s.ms; e += 16, t += 16) {
+      const hands = s.hands(e / s.ms), on = s.onFn(e / s.ms);
+      out.push(...p.step({ t, hands, over: Object.fromEntries(hands.map((h) => [h.id, on ? "object" : null])), inside: Object.fromEntries(hands.map((h) => [h.id, on])), spinning }).commands);
+    }
+    return out;
+  }
+  const turned = (out: Command[]) => out.filter((c): c is Extract<Command, { type: "brush" }> => c.type === "brush").reduce((s, c) => ({ yaw: s.yaw + c.yaw, pitch: s.pitch + c.pitch }), { yaw: 0, pitch: 0 });
+  const flings = (out: Command[]) => out.filter((c): c is Extract<Command, { type: "fling" }> => c.type === "fling");
+  it("sweep right across it: it turns right with the hand (about 4 rad per frame height), and stopping on it doesn't fling", () => {
+    const out = go([sweep(0.4, 0.5, 0.4, 0.5, 300), sweep(0.4, 0.5, 0.65, 0.5, 300), sweep(0.65, 0.5, 0.65, 0.5, 600)]);
+    const r = turned(out);
+    expect(r.yaw).toBeGreaterThan(0.25 * (16 / 9) * 4 * 0.6); expect(Math.abs(r.pitch)).toBeLessThan(0.1);
+    expect(flings(out)).toEqual([]);
   });
-  it("waving back and forth keeps spinning one way (each return swing is ignored)", () => {
-    const s = spins(run([swipe(0.8, 0.8, 200), swipe(0.8, 0.3, 250), swipe(0.3, 0.8, 250), swipe(0.8, 0.3, 250), swipe(0.3, 0.3, 300)]).out);
-    expect(s.length).toBe(2); expect(s.every((v) => v > 0)).toBe(true);
+  it("sweep down: it tips forward (pitch > 0); sweep up: the other way", () => {
+    expect(turned(go([sweep(0.5, 0.3, 0.5, 0.3, 300), sweep(0.5, 0.3, 0.5, 0.65, 250), sweep(0.5, 0.65, 0.5, 0.65, 600)])).pitch).toBeGreaterThan(0.6);
+    expect(turned(go([sweep(0.5, 0.65, 0.5, 0.65, 300), sweep(0.5, 0.65, 0.5, 0.3, 250), sweep(0.5, 0.3, 0.5, 0.3, 600)])).pitch).toBeLessThan(-0.6);
   });
-  it("an easy swipe counts: 0.35 of the width in 0.5 s (0.7 widths/s, slower than Eric's sweep in clip 02)", () => {
-    const s = spins(run([swipe(0.7, 0.7, 200), swipe(0.7, 0.35, 500), swipe(0.35, 0.35, 300)]).out);
-    expect(s.length).toBe(1); expect(s[0]).toBeGreaterThan(0);
+  it("sweep off the edge while moving: it keeps spinning that way (fling), both axes", () => {
+    const out = go([sweep(0.4, 0.5, 0.4, 0.5, 300), sweep(0.4, 0.5, 0.7, 0.6, 300, (k) => k < 0.7), sweep(0.7, 0.6, 0.7, 0.6, 400, false)]);
+    const f = flings(out);
+    expect(f.length).toBe(1); expect(f[0].yaw).toBeGreaterThan(1); expect(f[0].pitch).toBeGreaterThan(0.2);
   });
-  it("the tracker dropping the hand mid-swipe (5 frames) doesn't lose the wave", () => {
-    const s = spins(run([swipe(0.8, 0.8, 200), swipe(0.8, 0.7, 80), { ms: 80, hands: () => [] }, swipe(0.5, 0.4, 80), swipe(0.4, 0.4, 300)]).out);
-    expect(s.length).toBe(1); expect(s[0]).toBeGreaterThan(0);
+  it("right to left = clockwise from above (the front moves left: yaw < 0)", () => {
+    const out = go([sweep(0.6, 0.5, 0.6, 0.5, 300), sweep(0.6, 0.5, 0.3, 0.5, 300, (k) => k < 0.7), sweep(0.3, 0.5, 0.3, 0.5, 300, false)]);
+    expect(flings(out)[0].yaw).toBeLessThan(-1);
   });
-  it("a blurred palm (fingers read a bit short, so not labelled open_palm) still waves", () => {
-    const l = PALM.landmarks.map((p) => ({ ...p })), w = l[0];
-    for (const j of [6, 7, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20]) l[j] = { x: w.x + (l[j].x - w.x) * 0.85, y: w.y + (l[j].y - w.y) * 0.85, z: l[j].z };
-    const s = spins(run([{ ms: 200, hands: () => [shapeAt(l, 0.8, 0.5)], over: null }, { ms: 300, hands: (k) => [shapeAt(l, lerp(0.8, 0.4, k), 0.5)], over: null }, { ms: 300, hands: () => [shapeAt(l, 0.4, 0.5)], over: null }]).out);
-    expect(s.length).toBe(1);
+  it("the fling is sent after the last brush turn (a turn arriving later would cancel it in the scene)", () => {
+    const out = go([sweep(0.4, 0.5, 0.4, 0.5, 300), sweep(0.4, 0.5, 0.7, 0.5, 300, (k) => k < 0.7), sweep(0.7, 0.5, 0.7, 0.5, 400, false)]);
+    const kinds = out.map((c) => c.type).filter((k) => k === "brush" || k === "fling");
+    expect(kinds.at(-1)).toBe("fling"); expect(kinds.filter((k) => k === "fling").length).toBe(1);
   });
-  // a run with the scene reporting "spinning" the whole time
-  const runSpin = (steps: Step[]) => { const p = createProcessor(), out: Command[] = []; let t = 0;
-    for (const s of steps) for (let e = 0; e < s.ms; e += 16, t += 16) { const hands = s.hands(e / s.ms), over: FrameIn["over"] = {};
-      for (const h of hands) over[h.id] = s.over === undefined ? "object" : s.over; out.push(...p.step({ t, hands, over, spinning: true }).commands); }
-    return out; };
-  const still = (x: number, ms: number, id: 0 | 1 = 0, over: string | null = null): Step => ({ ms, hands: () => [shapeAt(PALM.landmarks, x, 0.5, 0, id)], over });
-  it("while it spins, a palm put up and held still stops it, once", () => {
-    const out = runSpin([{ ms: 300, hands: () => [] }, still(0.5, 800)]);
-    expect(out.filter((c) => c.type === "stopSpin").length).toBe(1);
+  it("waving OFF the object does nothing now", () => {
+    expect(go([sweep(0.8, 0.5, 0.8, 0.5, 200, false), sweep(0.8, 0.5, 0.3, 0.5, 250, false), sweep(0.3, 0.5, 0.3, 0.5, 300, false)]).filter((c) => c.type === "brush" || c.type === "fling")).toEqual([]);
   });
-  it("on the object too (and a palm held there still becomes a hold for palm → fist)", () => {
-    expect(runSpin([still(0.5, 500, 0, "object")]).filter((c) => c.type === "stopSpin").length).toBe(1);
+  it("a palm held on it and drifting slowly doesn't brush (so palm → fist still works)", () => {
+    expect(go([sweep(0.5, 0.5, 0.53, 0.52, 1500)]).filter((c) => c.type === "brush")).toEqual([]);
   });
-  it("the hand that waved doesn't stop its own spin by staying open; it can after showing another shape", () => {
+  it("lowering the hand through it and out of view turns nothing", () => {
+    const out = go([sweep(0.5, 0.4, 0.5, 0.4, 300), sweep(0.5, 0.4, 0.5, 0.75, 120), { ...sweep(0, 0, 0, 0, 500), hands: () => [] }]);
+    expect(out.filter((c) => c.type === "brush" || c.type === "fling")).toEqual([]);
+  });
+  it("while it spins, a palm held still stops it; the hand that flung it can't stop it just by staying open", () => {
     const fist = clip("04-disassemble").frames.find((f: any) => f.t > 1000 && f.hands.length).hands[0] as HandIn;
-    const a = runSpin([swipe(0.8, 0.8, 200), swipe(0.8, 0.3, 250), still(0.3, 1500)]);
-    expect(a.filter((c) => c.type === "spin").length).toBe(1);
-    expect(a.filter((c) => c.type === "stopSpin")).toEqual([]);
-    const b = runSpin([swipe(0.8, 0.8, 200), swipe(0.8, 0.3, 250), still(0.3, 700), { ms: 300, hands: () => [{ ...fist, id: 0 }], over: null }, still(0.3, 500)]);
+    const flung = [sweep(0.4, 0.5, 0.4, 0.5, 300), sweep(0.4, 0.5, 0.7, 0.5, 300, (k) => k < 0.7)];
+    const a = go([...flung, sweep(0.7, 0.5, 0.7, 0.5, 1500, false)], true);
+    expect(flings(a).length).toBe(1); expect(a.filter((c) => c.type === "stopSpin")).toEqual([]);
+    const b = go([...flung, sweep(0.7, 0.5, 0.7, 0.5, 400, false), { ms: 300, hands: () => [{ ...fist, id: 0 }], onFn: () => false }, sweep(0.7, 0.5, 0.7, 0.5, 600, false)], true);
     expect(b.filter((c) => c.type === "stopSpin").length).toBe(1);
   });
-  it("not spinning: a palm does nothing new", () => {
-    expect(run([still(0.5, 800)]).out.filter((c) => c.type === "stopSpin")).toEqual([]);
-  });
-  it("a slow sideways move is not a wave", () => {
-    const r = run([swipe(0.8, 0.3, 2000), swipe(0.3, 0.3, 300)]);
-    expect(spins(r.out)).toEqual([]);
-
-  });
-  it("after a wave, holding the palm still off the object doesn't reset for a second", () => {
-    const r = run([swipe(0.8, 0.8, 200), swipe(0.8, 0.3, 250), swipe(0.3, 0.3, 1300)]);
-    expect(r.out.some((c) => c.type === "zoomReset")).toBe(false);
+  it("another hand held up still stops a spin", () => {
+    expect(go([{ ms: 300, hands: () => [], onFn: () => false }, sweep(0.5, 0.5, 0.5, 0.5, 800, false)], true).filter((c) => c.type === "stopSpin").length).toBe(1);
   });
 });
 
-
-// ---- Eric 2026-12-16: "the item briefly follows my fingers … it zooms in and then zooms out just briefly" ----------
 describe("grace: the exit from a gesture is never shown (no follow-then-snap, no zoom bounce)", () => {
   const FIST = clip("04-disassemble").frames.find((f: any) => f.t > 1000 && f.hands.length).hands[0] as HandIn;
   const fistAt = (x: number, y: number) => shapeAt(FIST.landmarks, x, y);

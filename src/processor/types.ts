@@ -65,6 +65,11 @@ export type Command =
   /** A flicked open-palm wave: spin at `speed` rad/s, slowing to a stop. Positive = clockwise seen from above
    *  (its front moves left), which is what a right-to-left wave gives. */
   | { type: "spin"; speed: number }
+  /** Brush to spin: a direct turn of the object about its middle, in radians, while an open hand sweeps across it.
+   *  yaw > 0 = its front moves right (the hand moved right); pitch > 0 = its front moves down. */
+  | { type: "brush"; yaw: number; pitch: number }
+  /** The brushing hand left the object still moving: keep turning at these speeds (rad/s), slowing to a stop. */
+  | { type: "fling"; yaw: number; pitch: number }
   /** An open palm held up while it spins: brake to a stop. */
   | { type: "stopSpin" }
   /** Pinky fine turn, radians added: yaw (> 0 front moves left), pitch (> 0 front tips down), roll (> 0 clockwise on screen). */

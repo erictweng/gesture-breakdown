@@ -58,12 +58,14 @@ export const SHAPE = {
   // only ~1.05 frame widths/s, and at swipe speed the tracker blurs the fingers or drops the hand for a few frames
   waveWindowMs: 250,  // wave: palm movement measured over (a little more than) this window
   waveGapMs: 400,     // ...a hand that vanished mid-swipe and came back counts across the gap, up to this long
-  waveDist: 0.06,     // ...at least this far sideways (frame widths)
-  waveSpeed: 0.5,     // ...at least this fast (frame widths per second)
+  brushGain: 4,       // brush: radians of turn per frame-height of hand movement (a sweep of 1/4 the height ≈ 57°) [agent]
+  brushStart: 0.5,    // ...an open hand on the object moving at least this fast (frame widths/s) starts brushing: above
+                      // the 0.2–0.4 widths/s a palm drifts in the recorded clips while just being held there
+  brushDist: 0.04,    // ...and at least this far (frame widths) in the last 0.16 s
+  brushStill: 0.05,   // ...slower than this for 0.25 s: stopped on it (lets go without a fling)
+  flingMin: 0.3,      // ...leaving the object faster than this keeps it spinning
   waveOpen: 1.3,      // ...with the hand at least this open (a blurred palm often isn't labelled open_palm)
-  waveGain: 2.0,      // ...spin speed (rad/s) = this × the hand's speed; a 2 widths/s flick turns it about 200° [agent]
   waveMax: 8,         // ...spin speed cap (rad/s)
-  waveReturnMs: 600,  // the hand swinging back after a wave isn't a wave the other way (for this long)
   stopHoldMs: 300,    // a palm held this long (still) while it spins stops the spin (long enough that raising a hand
                       // to wave again doesn't brake first)
   waveQuietMs: 600,   // after a wave the palm can't start a hold (fist⇄palm) or a reset for this long
@@ -123,7 +125,8 @@ type Hand = {
   phase: Phase;
   spent: Gesture | null;                            // the shape that finished the last command can't start the next
   palms: { x: number; y: number; t: number }[];     // recent palm centres (wave)
-  stroke: boolean; wave: { t: number; dir: number } | null;   // mid-swipe; the last wave that fired
+  brush: { x: number; y: number; ay: number; ap: number; stillSince: number | null } | null;   // sweeping across it
+  wave: { t: number } | null;                       // the last fling
   stopFor: number | null;                           // the palm (its shapeSince) that already stopped a spin
   waved: boolean;                                   // waved and hasn't shown another shape since: can't stop its own spin
   armSince: number | null;                          // ✌️ / pinky on the object since (hold-grab dwell)
@@ -169,12 +172,18 @@ const indexOut = (g: Gesture) => g === "point" || g === "pinch";   // thumb near
 // moment of every hold gesture is the user LEAVING it. Continuous commands (zoom, move, tilt) are therefore shown
 // `graceMs` late; when a gesture ends, what's still waiting is dropped — the exit motion is never shown, so there is
 // nothing to undo (the old undo-after-the-fact was itself the in-then-out bounce).
-type Pending = { t: number; src: "zoom" | "hold"; cmd: Command };
+type Pending = { t: number; src: "zoom" | "hold" | "brush"; cmd: Command };
 /** On release: the zoom to keep = the one shown for `end` (only differs if the release was seen later than the grace). */
 function release(p: Grab, end: number, out: Command[]) {
   const keep = [...p.hist].reverse().find((e) => e.t <= end)?.factor ?? p.hist[0].factor;
   if (Math.abs(keep - p.shown) >= 0.02) { p.shown = keep; out.push({ type: "zoom", factor: keep, anchor: p.anchor }); }
   p.factor = p.shown;
+}
+
+/** palm velocity (frame widths / heights per second) over its last ~0.1 s of sightings, measured from the last one */
+function velOf(h: { palms: { x: number; y: number; t: number }[] }) {
+  const now = h.palms[h.palms.length - 1], from = [...h.palms].reverse().find((p) => now.t - p.t >= 80) ?? h.palms[0];
+  const dt = (now.t - from.t) / 1000; return dt > 0.03 ? { vx: (now.x - from.x) / dt, vy: (now.y - from.y) / dt } : { vx: 0, vy: 0 };
 }
 
 export function createProcessor(): GestureProcessor {
@@ -189,12 +198,22 @@ export function createProcessor(): GestureProcessor {
   let twist: Grab | null = null;
   let hold: Hold | null = null;
   let pending: Pending[] = [];
+  let commands: Command[] = [];
+  // the hand left the object while brushing: keep its speed as a spin (both axes), slowing to a stop
+  const fling = (h: Hand, t: number) => {
+    const { vx, vy } = velOf(h), sp = Math.hypot(vx, vy / SHAPE.aspect);
+    if (sp < SHAPE.flingMin) return;
+    const cap = (v: number) => Math.max(-SHAPE.waveMax, Math.min(SHAPE.waveMax, v));
+    // queued behind the brush turns still waiting (a turn arriving after it would cancel it)
+    later("brush", { type: "fling", yaw: cap(vx * SHAPE.aspect * SHAPE.brushGain), pitch: cap(vy * SHAPE.brushGain) }, t);
+    h.wave = { t }; h.waved = true;
+  };
   const later = (src: Pending["src"], cmd: Command, t: number) => pending.push({ t, src, cmd });
   const drop = (src: Pending["src"]) => { pending = pending.filter((p) => p.src !== src); };
 
   return {
     step(f: FrameIn): StepOut {
-      const t = f.t, commands: Command[] = [];
+      const t = f.t; commands = [];
       if (f.selected !== undefined) selected = f.selected;                                         // the app's selection
       if (f.zoom != null && !twist && !hold) zoom = Math.min(ZOOM.max, Math.max(ZOOM.min, f.zoom));   // mouse, object switch
 
@@ -214,7 +233,7 @@ export function createProcessor(): GestureProcessor {
         let h = hands.get(hi.id);
         if (!h) {
           h = { id: hi.id, firstSeen: t, lastSeen: t, raw: "none", rawSince: t, shape: "none", shapeSince: t, cursor: { x: 0, y: 0 }, trail: [], phase: { kind: "idle" }, spent: null,
-            palms: [], stroke: false, wave: null, armSince: null, stopFor: null, waved: false, spentHold: false };
+            palms: [], brush: null, wave: null, armSince: null, stopFor: null, waved: false, spentHold: false };
           hands.set(hi.id, h);
         }
         h.lastSeen = t;
@@ -234,38 +253,46 @@ export function createProcessor(): GestureProcessor {
         const moving = span > 0 && dist(h.trail[0], h.cursor) / (span / 1000) > SHAPE.stillSpeed;
         const open = openness(feat);
 
-        // 2d. wave: a fast sideways open-palm swipe, anywhere. Fires once per stroke; the swing back doesn't count.
+        // 2d. BRUSH TO SPIN (Eric, 2026-12-16; replaced the off-object wave): an open hand sweeping ACROSS the object
+        // turns it with the hand, like spinning a globe — sideways turns it left/right, up/down tips it over, about its
+        // middle and all the way round. When the hand leaves the object still moving, it keeps that speed (fling) and
+        // slows to a stop.
         const pc = palmCentre(lm);
-        // keep ONE point older than the window, so a gap (hand dropped for a few frames mid-swipe) still measures
+        // keep ONE point older than the window, so a gap (hand dropped for a few frames) still measures
         h.palms.push({ ...pc, t }); while (h.palms.length > 2 && t - h.palms[1].t > SHAPE.waveWindowMs) h.palms.shift();
         if (t - h.palms[0].t > SHAPE.waveWindowMs + SHAPE.waveGapMs) h.palms.shift();
         {
-          const p0 = h.palms[0], dtw = (t - p0.t) / 1000, dx = pc.x - p0.x, dy = pc.y - p0.y, vx = dtw > 0 ? dx / dtw : 0;
           const handFree = !(twist && (hi.id === twist.a || hi.id === twist.b)) && !(hold && hold.id === hi.id);
-          if (h.stroke && Math.abs(vx) < SHAPE.waveSpeed * 0.3) h.stroke = false;
-          const palmish = h.shape === "open_palm" || (open >= SHAPE.waveOpen && h.shape !== "point" && h.shape !== "pinch" && h.shape !== "victory");
-          // ≥ 3 sightings in the window: a one-frame ghost hand blinking in and out is not a swipe (clip 02)
-          if (handFree && !h.stroke && palmish && h.palms.length >= 3 && dtw >= 0.06 && Math.abs(dx) >= SHAPE.waveDist
-              && Math.abs(vx) >= SHAPE.waveSpeed && Math.abs(dx) * SHAPE.aspect >= 1.5 * Math.abs(dy)) {
-            const dir = Math.sign(dx);
-            h.stroke = true; h.phase = { kind: "idle" };
-            if (!(h.wave && h.wave.dir !== dir && t - h.wave.t < SHAPE.waveReturnMs)) {
-              // right-to-left (dx < 0) spins clockwise from above (speed > 0): the front follows the hand
-              // spin speed from the hand's speed over its last ~0.12 s (the window also holds the slower start)
-              const r0 = h.palms.find((q) => t - q.t <= 120) ?? p0, vr = t > r0.t ? (pc.x - r0.x) / ((t - r0.t) / 1000) : vx;
-              const v = Math.abs(vr) > Math.abs(vx) ? vr : vx;
-              commands.push({ type: "spin", speed: Math.max(-SHAPE.waveMax, Math.min(SHAPE.waveMax, -v * SHAPE.waveGain)) });
-              h.wave = { t, dir }; h.waved = true;
+          const palmish = h.shape === "open_palm" || (open >= SHAPE.waveOpen && h.shape !== "point" && h.shape !== "pinch" && h.shape !== "victory" && h.shape !== "fist");
+          const onObj = f.inside?.[hi.id] ?? (f.over[hi.id] ?? null) !== null, sp = speedOf(h, t);
+          if (h.brush) {
+            const b = h.brush;
+            if (!handFree || !palmish || !onObj) {
+              // left the object while moving: keep turning (a curl into another shape just lets go)
+              if (palmish && handFree) fling(h, t); else drop("brush");
+              h.brush = null;
+            } else {
+              const dx = pc.x - b.x, dy = pc.y - b.y; b.x = pc.x; b.y = pc.y;
+              b.ay += dx * SHAPE.aspect * SHAPE.brushGain; b.ap += dy * SHAPE.brushGain;
+              // shown 0.15 s late like every hold gesture: a hand dropped out of view (lowering it) never turns it
+              if (Math.max(Math.abs(b.ay), Math.abs(b.ap)) >= 0.003) { later("brush", { type: "brush", yaw: b.ay, pitch: b.ap }, t); b.ay = b.ap = 0; }
+              if (sp < SHAPE.brushStill) { b.stillSince ??= t; if (t - b.stillSince > 250) h.brush = null; }   // stopped on it: let go, no fling
+              else b.stillSince = null;
             }
+          } else if (handFree && palmish && onObj && sp >= SHAPE.brushStart && h.palms.length >= 3 && (active === null || active === hi.id)
+              && h.phase.kind !== "changing" && t - h.shapeSince >= 100   // (a palm held on it, then moved, brushes)
+              && t - lastShapeCommand >= TIMING.cooldown        // the palm that just took it apart is pulling away, not brushing
+              && (() => { const q = h.palms.find((p) => t - p.t <= 160) ?? h.palms[0]; return Math.hypot(pc.x - q.x, (pc.y - q.y) / SHAPE.aspect) >= SHAPE.brushDist; })()) {
+            h.brush = { x: pc.x, y: pc.y, ay: 0, ap: 0, stillSince: null }; h.phase = { kind: "idle" };
           }
         }
-        const waveQuiet = !!h.wave && t - h.wave.t < SHAPE.waveQuietMs;
+        const waveQuiet = !!h.brush || (!!h.wave && t - h.wave.t < SHAPE.waveQuietMs);
 
         // stop: while it spins, an open palm put up and held still (≥ 0.3 s) brakes it (Eric, 2026-12-16). The hand
         // that waved can't stop its own spin until it has shown some other shape (or left view) [agent]
         if (h.waved && h.shape !== "open_palm" && h.shape !== "none") h.waved = false;
         if (h.spentHold && !indexOut(h.shape) && h.shape !== "victory" && h.shape !== "pinky" && h.shape !== "none") h.spentHold = false;
-        if (f.spinning && h.shape === "open_palm" && !h.stroke && !moving && !h.waved && t - h.shapeSince >= SHAPE.stopHoldMs
+        if (f.spinning && h.shape === "open_palm" && !h.brush && !moving && !h.waved && t - h.shapeSince >= SHAPE.stopHoldMs
             && h.stopFor !== h.shapeSince && !(h.wave && t - h.wave.t < SHAPE.waveQuietMs + 100)) {
           commands.push({ type: "stopSpin" }); h.stopFor = h.shapeSince;
         }
@@ -275,6 +302,7 @@ export function createProcessor(): GestureProcessor {
         const p = h.phase;
         if (p.kind === "holding") {
           if (h.shape !== p.shape || over !== p.target) h.phase = { kind: "idle" };      // stepped away: start over
+          else if (p.shape === "open_palm" && moving) p.since = t;                       // a moving palm brushes; a still one can close
           else if (t - p.since >= TIMING.shapeHold) h.phase = { kind: "ready", shape: p.shape, target: p.target, base: open, atBase: t };
         } else if (p.kind === "ready") {
           // the change clock starts the last moment the hand was still where it was held
@@ -310,7 +338,7 @@ export function createProcessor(): GestureProcessor {
             }
           }
         } else if (q.kind === "resetting") {
-          if (h.shape !== "open_palm" || over !== null || h.stroke) h.phase = { kind: "idle" };
+          if (h.shape !== "open_palm" || over !== null || !!h.brush) h.phase = { kind: "idle" };
           else if (moving) q.since = t;                                                         // held STILL for 1 s
           else if (!q.done && t - q.since >= TIMING.zoomResetHold) { q.done = true; zoom = 1; commands.push({ type: "zoomReset" }); }
         }
@@ -318,12 +346,16 @@ export function createProcessor(): GestureProcessor {
         // start something new: only from idle, only if no other hand is in control, and not while turning
         if (twist && (hi.id === twist.a || hi.id === twist.b)) { h.phase = { kind: "idle" }; continue; }
         if (hold && hold.id === hi.id) { h.phase = { kind: "idle" }; continue; }
-        if (h.phase.kind === "idle" && (active === null || active === hi.id) && !hold && !h.stroke) {
+        if (h.phase.kind === "idle" && (active === null || active === hi.id) && !hold && !h.brush) {
           if ((h.shape === "fist" || h.shape === "open_palm") && over && h.shape !== h.spent && !waveQuiet) h.phase = { kind: "holding", shape: h.shape, target: over, since: t };
           else if (h.shape === "point") h.phase = { kind: "pointing", target: over, since: t, done: false };
           else if (h.shape === "open_palm" && !over && !waveQuiet) h.phase = { kind: "resetting", since: t, done: false };
         }
       }
+
+      // a brushing hand that dropped out of view (swept off the frame) flings what it was doing
+      // a brushing hand that dropped out of view was being lowered, not brushing: none of the last 0.15 s shows, no fling
+      for (const h of hands.values()) if (h.brush && h.lastSeen !== t) { drop("brush"); h.brush = null; }
 
       // 2c. one-hand hold-grab: ✌️ drag / pinky fine turn
       if (hold) {
