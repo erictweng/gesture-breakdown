@@ -1,0 +1,5 @@
+{
+  "repo": "https://github.com/erictweng/artifact-renderer.git",
+  "commit": "6ab591fce987b97fb71eaefe2ec6377db0f18dd1",
+  "note": "artifact-renderer branch m15-remote-pointer (remote pointer + ?whole=1). Re-pin to main's merge commit once that PR merges."
+}

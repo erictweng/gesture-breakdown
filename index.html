@@ -3,21 +3,28 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Gesture Breakdown — preview</title>
+  <title>Gesture Breakdown</title>
   <link rel="stylesheet" href="/src/style.css" />
+  <link rel="stylesheet" href="/src/app/app.css" />
 </head>
-<body>
+<body class="app">
   <header>
-    <strong>Gesture Breakdown</strong> <span class="muted">M0 · hand tracking preview</span>
-    <nav><a href="/record.html">Record test clips →</a></nav>
+    <strong>Gesture Breakdown</strong>
+    <label class="muted">Object <select id="object" aria-label="Object"></select></label>
+    <span class="muted small">← → to switch</span>
+    <nav><a href="/preview.html">Preview</a> · <a href="/record.html">Record clips</a></nav>
   </header>
-  <main class="stage">
-    <video id="video" hidden></video>
-    <canvas id="view"></canvas>
-    <div class="chips"><span id="fps" class="chip">– fps</span><span id="count" class="chip">0 hands</span><span id="lost" class="chip bad" hidden>hand lost</span></div>
-    <p id="status" class="status"></p>
+  <main class="appmain">
+    <div id="stage" class="appstage">
+      <div id="frame-host" class="frame-host"></div>
+      <canvas id="cursors" class="cursors"></canvas>
+      <div class="chips"><span id="mode" class="chip">…</span><span id="fps" class="chip">– fps</span><span id="lost" class="chip bad" hidden>hand lost</span></div>
+      <div id="card" class="card" hidden><b id="card-title"></b><span id="card-text"></span></div>
+      <p id="status" class="status overlay" hidden></p>
+      <div class="pip"><video id="video" hidden></video><canvas id="preview"></canvas></div>
+    </div>
+    <p class="muted small hint">Point at the object and hold still for a moment to select it. Camera frames stay in this tab.</p>
   </main>
-  <footer class="muted">Camera frames stay in this browser tab. Nothing is uploaded.</footer>
-  <script type="module" src="/src/main.ts"></script>
+  <script type="module" src="/src/app/main.ts"></script>
 </body>
 </html>

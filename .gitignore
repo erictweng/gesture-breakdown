@@ -4,3 +4,5 @@ public/mediapipe/
 .smoke/
 *.y4m
 .DS_Store
+.renderer/
+public/objects/

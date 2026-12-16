@@ -14,15 +14,19 @@
 - [ ] Answer the 3 check questions in `docs/M0.md` — **Eric**
 - [x] Review + commit the 7 good clips — agent
 - [x] Review + commit the 5 retakes — agent
-- [ ] Decide the "spent shape" rule (clip 07 gap) — **Eric**
-- [ ] Merge PR #1 — **Eric**
+- [x] Decide the "spent shape" rule (clip 07 gap): a — **Eric**
+- [x] Merge PR #1 — **Eric**
 
 ## M1: cursor + select + start whole (agent)
-- [ ] Cursor mapping + One Euro smoothing, dwell ring
-- [ ] Load the renderer breakdown scene (decide: git dep vs vendored build)
-- [ ] Renderer: opt-in "start whole" option (artifact-renderer PR)
-- [ ] 0.3 s point → highlight + name (placeholder point-only processor)
-- [ ] `docs/M1.md`
+- [x] Cursor mapping + One Euro smoothing, dwell ring
+- [x] Load the renderer breakdown scene: pinned-commit build (`npm run objects`, `renderer.lock.json`)
+- [x] Renderer: remote pointer messages + opt-in `?whole=1` (artifact-renderer PR) — agent
+- [x] 0.3 s point → highlight + name (M1 stand-in processor), object picker, clip replay mode
+- [x] Spent-shape rule into SPEC + `types.ts`
+- [x] `docs/M1.md`
+- [ ] Merge the artifact-renderer PR, then re-pin `renderer.lock.json` to main — **Eric** merges, agent re-pins
+- [ ] Try `/` live on the MacBook: point, hold, check reach + cursor feel — **Eric**
+- [ ] Merge M1 PR — **Eric**
 
 ## M2: gesture processor (Eric)
 - [ ] `src/processor/index.ts`: classify point / fist / open_palm / pinch

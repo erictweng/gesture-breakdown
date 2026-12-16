@@ -79,4 +79,11 @@ export const TIMING = {
   lostFreeze: 500,     // hand missing under this: keep its state; over this: cancel its half-done gesture
 } as const;
 
+/**
+ * SPENT SHAPE (SPEC, decided after clip 07): the shape that FINISHES a command can't START the next one.
+ * After palm → fist (reassemble) that fist is spent: relaxing it open does nothing. The hand has to show some other
+ * shape (or leave view) and make a fresh fist before a fist → palm can count. Same for the palm after fist → palm.
+ * Applies to the two shape-change commands only; zoom reset is unaffected. Clip 07 is the test.
+ */
+
 export const ZOOM = { min: 1, max: 3 } as const;
