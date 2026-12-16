@@ -10,7 +10,8 @@
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
     "postinstall": "node scripts/assets.mjs",
-    "objects": "node scripts/objects.mjs"
+    "objects": "node scripts/objects.mjs",
+    "trace": "vitest run test/trace.test.ts --silent=false"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.4.0"

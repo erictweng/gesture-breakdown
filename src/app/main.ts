@@ -3,6 +3,7 @@ import { CAMERA_MESSAGE, type CameraError } from "../vision/landmarker";
 import { drawFrame, HAND_COLOURS } from "../vision/draw";
 import { TIMING, type Command, type FrameIn } from "../processor/types";
 import { createStandIn } from "./standin";
+import { createProcessor } from "../processor";
 import { OneEuro2 } from "./oneEuro";
 import { cameraToStage } from "./mapping";
 import { RendererBridge, type Detail } from "./renderer";
@@ -71,9 +72,10 @@ async function main() {
   }
   const preview = $("preview") as HTMLCanvasElement, pctx = preview.getContext("2d")!;
   preview.width = source.width; preview.height = source.height;
-  $("mode").textContent = source.kind === "clip" ? `replaying ${clip}` : "camera";
+  $("mode").textContent = `${source.kind === "clip" ? `replaying ${clip}` : "camera"} · ${params.get("proc") === "eric" ? "your processor" : "M1 stand-in"}`;
 
-  const proc = createStandIn(), t0 = performance.now();
+  // ?proc=eric runs YOUR processor (src/processor) instead of the M1 stand-in. M3 makes that the default.
+  const proc = params.get("proc") === "eric" ? createProcessor() : createStandIn(), t0 = performance.now();
   const filters = new Map<number, OneEuro2>();
   const dwell = new Map<number, { target: string | null; since: number }>();
   let lastSeen = -Infinity, sawHand = false;
