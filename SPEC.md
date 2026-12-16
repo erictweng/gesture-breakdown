@@ -66,6 +66,11 @@ interface GestureProcessor { step(frame: FrameIn): { hands: HandOut[]; active: 0
 Cursor = index tip for `point`/`pinch`, palm centre for `fist`/`open_palm` — Eric (R1 Q5a). Done = all harness tests
 pass on the recorded clips.
 
+**Cursor visibility — Eric (2026-12-16, 1a, after the M1 live test):** the cursor is drawn only while a hand points or
+pinches. Fist and palm hide it: they still act on whatever the palm centre is over (unchanged contact rule, so all 12
+clips stay valid), and a hold-progress bar names the target instead. Reason: switching from fingertip to palm centre
+read as the cursor "teleporting".
+
 ## Core flows
 1. **Open page** → camera permission prompt → corner preview shows mirrored video + skeleton; object (default: Game
    Boy) sits **whole**, turning slowly — Eric (R2 Q3a, R2 Q4a).
@@ -95,6 +100,19 @@ pass on the recorded clips.
   gestures are ignored until the active gesture ends or the active hand is lost >0.5 s — Eric (R3 Q4, R4 Q1a).
 - Hand lost <0.5 s: cursor freezes, gesture state kept. >0.5 s: half-done gesture cancelled — Eric (R3 Q4a).
 - Disassemble only when whole; reassemble only when apart; commands during the together animation are ignored [agent].
+- **Rules the M2 processor added (measured on Eric's clips) [agent]:**
+  - **Dwell needs a still cursor.** Time over a target only counts while the cursor moves slower than 0.3 of the frame
+    per second (measured over 120 ms). Clip 02's sweeps cross the box in 0.27–0.4 s, which is right at the 0.3 s line.
+  - **A change is timed by how open the hand is, not by its label.** The clock starts when openness (the average
+    fingertip distance, in hand sizes) leaves the value it was held at by more than 0.15. It stops when the hand is
+    fully in the end shape (≥ 1.45 open, ≤ 0.95 closed). In clip 05 the labels flip in 0.25 s even though the fingers
+    take about 0.8 s to open.
+  - **Ghost hands:** two hands whose palm centres are less than 0.1 of the frame apart are one hand reported twice,
+    and the older one is kept (up to 0.4 s of ghosts in clips 04, 06 and 08).
+  - **A pinch is sticky:** once pinching, an index-out shape stays "pinch" at any thumb gap, because a wide-spread
+    pinch looks like a point. It ends when the shape changes, and the zoom holds.
+  - **"In control"** means mid-gesture: holding, armed, changing, pinching, resetting, or pointing *at a target*.
+    Pointing at empty space doesn't take control.
 
 ## Data model
 No persistent data. In-memory only: per-hand track (id, last landmarks, gesture, state, timestamps), scene state
@@ -149,7 +167,7 @@ sub-parts by gesture).
   hands, hand lost). ✅ when preview runs ≥24 fps on his MacBook and clips + expected-command files are committed.
 - **M1 (agent):** cursor + smoothing, 0.3 s dwell select via `pick`/`highlight`/`detail`, renderer "start whole" option,
   placeholder processor (point only). ✅ pointing at the Game Boy for 0.3 s highlights it (live + clip test).
-- **M2 (Eric):** the gesture processor. ✅ every harness test passes, including the conflict clips (reassemble then open
+- **M2 (agent, at Eric's request "just run it"; was Eric):** the gesture processor. ✅ every harness test passes, including the conflict clips (reassemble then open
   → no explode; explode then palm on object → no reset; second hand ignored while first is active).
 - **M3 (agent):** end-to-end wiring: disassemble / reassemble / zoom / reset, renderer zoom hook, mouse fallback,
   edge-case states. ✅ a scripted run of all clips produces the expected scene states; Eric does the full loop live.

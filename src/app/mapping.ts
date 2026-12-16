@@ -7,3 +7,6 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 export function cameraToStage(p: { x: number; y: number }, r: { x0: number; x1: number; y0: number; y1: number } = REACH) {
   return { x: clamp01((p.x - r.x0) / (r.x1 - r.x0)), y: clamp01((p.y - r.y0) / (r.y1 - r.y0)) };
 }
+
+/** SPEC (Eric, 1a): a cursor is drawn only for point and pinch. Fist/palm act at the palm centre, hidden. */
+export const cursorVisible = (g: string) => g === "point" || g === "pinch";

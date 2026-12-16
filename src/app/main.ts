@@ -3,15 +3,16 @@ import { CAMERA_MESSAGE, type CameraError } from "../vision/landmarker";
 import { drawFrame, HAND_COLOURS } from "../vision/draw";
 import { TIMING, type Command, type FrameIn } from "../processor/types";
 import { createStandIn } from "./standin";
+import { createProcessor } from "../processor";
 import { OneEuro2 } from "./oneEuro";
-import { cameraToStage } from "./mapping";
+import { cameraToStage, cursorVisible } from "./mapping";
 import { RendererBridge, type Detail } from "./renderer";
 import { cameraSource, clipSource, type Source } from "./source";
 
 const $ = (id: string) => document.getElementById(id)!;
 const params = new URLSearchParams(location.search);
 type Ev = { t: number; type: string; target?: string };
-const gb = ((window as any).__gb = { state: "loading", frames: 0, fps: 0, object: "", events: [] as Ev[], hover: null as { part: string | null; title: string | null } | null, cursors: {} as Record<number, { x: number; y: number }>, clipDone: false, error: "" });
+const gb = ((window as any).__gb = { together: 1 as 0 | 1, state: "loading", frames: 0, fps: 0, object: "", events: [] as Ev[], hover: null as { part: string | null; title: string | null } | null, cursors: {} as Record<number, { x: number; y: number }>, hold: null as { gesture: string; target: string; p: number } | null, clipDone: false, error: "" });
 
 // ---- stage: the renderer page (1440×960) scaled to fit, with the cursor layer on top ----
 const stage = $("stage"), bridge = new RendererBridge($("frame-host"));
@@ -33,7 +34,7 @@ bridge.onHover = (part: string | null, d: Detail) => {
 // ---- object picker (mouse / keyboard ← →) ----
 const picker = $("object") as HTMLSelectElement;
 let objects: { id: string; name: string }[] = [];
-const choose = (id: string) => { gb.object = id; picker.value = id; bridge.load(id); selected = null; bridge.onHover(null, null);
+const choose = (id: string) => { gb.object = id; picker.value = id; bridge.load(id, params.get("apart") !== "1"); selected = null; bridge.onHover(null, null);
   const u = new URL(location.href); u.searchParams.set("object", id); history.replaceState(null, "", u); };
 picker.onchange = () => choose(picker.value);
 addEventListener("keydown", (e) => {
@@ -71,9 +72,11 @@ async function main() {
   }
   const preview = $("preview") as HTMLCanvasElement, pctx = preview.getContext("2d")!;
   preview.width = source.width; preview.height = source.height;
-  $("mode").textContent = source.kind === "clip" ? `replaying ${clip}` : "camera";
+  $("mode").textContent = `${source.kind === "clip" ? `replaying ${clip}` : "camera"}${params.get("proc") === "standin" ? " · M1 stand-in" : ""}`;
 
-  const proc = createStandIn(), t0 = performance.now();
+  // the real processor (src/processor, M2); ?proc=standin brings back the M1 stand-in for comparison
+  const standin = params.get("proc") === "standin";
+  const proc = standin ? createStandIn() : createProcessor(), t0 = performance.now();
   const filters = new Map<number, OneEuro2>();
   const dwell = new Map<number, { target: string | null; since: number }>();
   let lastSeen = -Infinity, sawHand = false;
@@ -91,23 +94,41 @@ async function main() {
     const seen = new Set(out.hands.map((h) => h.id));
     for (const id of [...filters.keys()]) if (!seen.has(id as 0 | 1)) { filters.delete(id); dwell.delete(id); bridge.pick(`h${id}`, null); delete gb.cursors[id]; }
     const cursors = new Map<number, { x: number; y: number; ring: number }>();
+    let hold: { gesture: string; target: string; p: number } | null = null;
     for (const h of out.hands) {
       if (!filters.has(h.id)) filters.set(h.id, new OneEuro2());
       const s = cameraToStage(filters.get(h.id)!.filter(h.cursor, now));
       bridge.pick(`h${h.id}`, s);
       const target = over[h.id] ?? null, d = dwell.get(h.id);
       if (!d || d.target !== target) dwell.set(h.id, { target, since: t });
-      const ring = target && target !== selected ? Math.min(1, (t - dwell.get(h.id)!.since) / TIMING.dwell) : 0;
-      cursors.set(h.id, { ...s, ring }); gb.cursors[h.id] = s;
+      const held = t - dwell.get(h.id)!.since;
+      // SPEC (Eric, 1a): the cursor shows only while pointing or pinching. Fist/palm hide it (their contact point is
+      // the palm centre, which would look like a jump) and show hold progress on the object instead.
+      if (cursorVisible(h.gesture)) {
+        const ring = target && target !== selected ? Math.min(1, held / TIMING.dwell) : 0;
+        cursors.set(h.id, { ...s, ring }); gb.cursors[h.id] = s;
+      } else {
+        delete gb.cursors[h.id];
+        if (target && (h.gesture === "fist" || h.gesture === "open_palm") && (out.active === null || out.active === h.id))
+          hold = { gesture: h.gesture, target, p: Math.min(1, held / TIMING.shapeHold) };
+      }
     }
     drawCursors(cursors, out.active);
+    showHold(hold);
     drawFrame(pctx, source.video, hands, { labels: new Map(out.hands.map((h) => [h.id, h.gesture])) });
 
     if (hands.length) { lastSeen = now; sawHand = true; }
     $("lost").hidden = !(sawHand && now - lastSeen > TIMING.lostFreeze);
     $("fps").textContent = `${fps} fps`;
-    gb.frames++; gb.fps = fps;
+    gb.frames++; gb.fps = fps; gb.together = bridge.together;
   });
+}
+
+function showHold(h: { gesture: string; target: string; p: number } | null) {
+  $("hold").hidden = !h; gb.hold = h;
+  if (!h) return;
+  $("hold-label").textContent = `${h.gesture === "fist" ? "Fist" : "Open palm"} on ${h.target === "object" ? gb.hover?.title || "the object" : h.target}`;
+  ($("hold-bar") as HTMLElement).style.width = `${Math.round(h.p * 100)}%`;
 }
 
 function drawCursors(cursors: Map<number, { x: number; y: number; ring: number }>, active: number | null) {

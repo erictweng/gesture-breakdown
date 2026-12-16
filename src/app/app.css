@@ -7,7 +7,9 @@ body.app select { background: #1b1c1f; color: var(--fg); border: 1px solid var(-
 .appstage .chips { z-index: 2; }
 .card { position: absolute; right: 16px; top: 16%; max-width: 34%; background: rgba(17,18,20,.88); color: #fff; padding: 10px 14px; border-radius: 10px; display: grid; gap: 2px; z-index: 2; }
 .card b { font-size: 18px; } .card span { font-size: 14px; color: #cfcdc6; }
-.pip { position: absolute; right: 14px; bottom: 14px; width: 22%; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 18px rgba(0,0,0,.35); z-index: 2; }
+.pip { position: absolute; right: 10px; bottom: 10px; width: 15%; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 18px rgba(0,0,0,.35); z-index: 2; }
 .pip canvas { width: 100%; display: block; aspect-ratio: auto; border-radius: 0; }
 .status.overlay { position: absolute; inset: 0; margin: auto; height: fit-content; background: rgba(17,18,20,.9); color: #fff; padding: 16px 20px; max-width: 60%; border-radius: 10px; z-index: 3; }
 .hint { margin-top: 8px; }
+.hold { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: rgba(17,18,20,.88); color: #fff; padding: 8px 14px; border-radius: 10px; display: grid; gap: 6px; min-width: 220px; z-index: 2; font-size: 14px; }
+.holdbar { height: 6px; background: #3a3b40; border-radius: 3px; overflow: hidden; } #hold-bar { height: 100%; width: 0; background: var(--accent); }

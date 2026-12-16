@@ -28,9 +28,13 @@
 - [ ] Try `/` live on the MacBook: point, hold, check reach + cursor feel — **Eric**
 - [ ] Merge M1 PR — **Eric**
 
-## M2: gesture processor (Eric)
-- [ ] `src/processor/index.ts`: classify point / fist / open_palm / pinch
-- [ ] State machine: dwell, shape change window, cooldown, zoom reset off-object, two-hand arbitration, hand lost
-- [ ] `npm test` all green
+## M2: gesture processor (agent, at Eric's request: "just run it")
+- [x] Cursor shows only for point/pinch, hold bar for fist/palm (SPEC, Eric 1a) — agent
+- [x] `src/processor/index.ts`: per-finger shape classifier, debounce, per-hand state machine, arbiter — agent
+- [x] `npm test` all green: 12 clips + 37 distortion tests + 3 deliberately changed clips — agent
+- [x] App uses the real processor by default (`?proc=standin` for the M1 one); smoke: clips 04/06 explode/reassemble the real scene — agent
+- [x] `docs/M2.md` walkthrough + 3 check questions — agent
+- [ ] Try it live on the MacBook: point-select, fist → palm, palm → fist — **Eric**
+- [ ] Answer the check questions in `docs/M2.md` — **Eric**
 
 ## M3–M5: see SPEC.md (agent)
