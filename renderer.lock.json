@@ -1,5 +1,5 @@
 {
   "repo": "https://github.com/erictweng/artifact-renderer.git",
-  "commit": "a7b2a1c369edc44430d33116d81b2c7be01a63cb",
+  "commit": "7aff2cc99f732c02cfb6fcfa21251a5beaa67821",
   "note": "artifact-renderer branch m17-overlay (PR #18). Re-pin to main once it merges."
 }

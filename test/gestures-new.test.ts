@@ -235,6 +235,30 @@ describe("wave: a quick open-palm swipe spins it (right to left = clockwise), th
     const s = spins(run([{ ms: 200, hands: () => [shapeAt(l, 0.8, 0.5)], over: null }, { ms: 300, hands: (k) => [shapeAt(l, lerp(0.8, 0.4, k), 0.5)], over: null }, { ms: 300, hands: () => [shapeAt(l, 0.4, 0.5)], over: null }]).out);
     expect(s.length).toBe(1);
   });
+  // a run with the scene reporting "spinning" the whole time
+  const runSpin = (steps: Step[]) => { const p = createProcessor(), out: Command[] = []; let t = 0;
+    for (const s of steps) for (let e = 0; e < s.ms; e += 16, t += 16) { const hands = s.hands(e / s.ms), over: FrameIn["over"] = {};
+      for (const h of hands) over[h.id] = s.over === undefined ? "object" : s.over; out.push(...p.step({ t, hands, over, spinning: true }).commands); }
+    return out; };
+  const still = (x: number, ms: number, id: 0 | 1 = 0, over: string | null = null): Step => ({ ms, hands: () => [shapeAt(PALM.landmarks, x, 0.5, 0, id)], over });
+  it("while it spins, a palm put up and held still stops it, once", () => {
+    const out = runSpin([{ ms: 300, hands: () => [] }, still(0.5, 800)]);
+    expect(out.filter((c) => c.type === "stopSpin").length).toBe(1);
+  });
+  it("on the object too (and a palm held there still becomes a hold for palm → fist)", () => {
+    expect(runSpin([still(0.5, 500, 0, "object")]).filter((c) => c.type === "stopSpin").length).toBe(1);
+  });
+  it("the hand that waved doesn't stop its own spin by staying open; it can after showing another shape", () => {
+    const fist = clip("04-disassemble").frames.find((f: any) => f.t > 1000 && f.hands.length).hands[0] as HandIn;
+    const a = runSpin([swipe(0.8, 0.8, 200), swipe(0.8, 0.3, 250), still(0.3, 1500)]);
+    expect(a.filter((c) => c.type === "spin").length).toBe(1);
+    expect(a.filter((c) => c.type === "stopSpin")).toEqual([]);
+    const b = runSpin([swipe(0.8, 0.8, 200), swipe(0.8, 0.3, 250), still(0.3, 700), { ms: 300, hands: () => [{ ...fist, id: 0 }], over: null }, still(0.3, 500)]);
+    expect(b.filter((c) => c.type === "stopSpin").length).toBe(1);
+  });
+  it("not spinning: a palm does nothing new", () => {
+    expect(run([still(0.5, 800)]).out.filter((c) => c.type === "stopSpin")).toEqual([]);
+  });
   it("a slow sideways move is not a wave", () => {
     const r = run([swipe(0.8, 0.3, 2000), swipe(0.3, 0.3, 300)]);
     expect(spins(r.out)).toEqual([]);

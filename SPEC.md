@@ -90,6 +90,11 @@ read as the cursor "teleporting".
      (time constant 0.9 s) [agent: gain, friction]. One spin per stroke; the swing back within 0.6 s is ignored, so
      waving back and forth keeps adding speed one way. For 1 s after a wave the palm can't start a fist⇄palm hold
      or a reset; a reset also needs the palm held *still*.
+   - **Palm stops a spin — Eric (2026-12-16):** while it spins, an open palm put up and held still for 0.3 s (on the
+     object or off it) brakes it to a stop in ~0.25 s, keeping the angle it reached. The hand that waved can't stop
+     its own spin just by staying open; it has to show another shape or leave view first [agent]. Fist → palm (take
+     apart) and palm → fist (put together) are unchanged; a palm held on the spinning object stops it and then still
+     counts as the start of palm → fist.
    - **✌️ on one part (object taken apart) — Eric (2026-12-16):** that part is selected and magnified to 1.5× (or kept,
      if already more), so every other part turns to dust; then it drags as below. The dust stays after letting go;
      the parts come back only on zooming out (two-finger squeeze, or the palm reset).

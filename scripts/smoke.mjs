@@ -181,7 +181,9 @@ try {
       t = add(t, 700, () => []);
       t = add(t, 200, () => [at(PALM.landmarks, 0.85, off.y)]);                            // palm high up, off the object
       t = add(t, 250, (k) => [at(PALM.landmarks, 0.85 - 0.5 * k, off.y)]);               // flick right → left
-      t = add(t, 200, () => []);
+      t = add(t, 700, () => []);                                                           // hand gone (forgotten)
+      t = add(t, 600, () => [at(PALM.landmarks, 0.12, off.y)]);                            // palm up while spinning: stop
+      t = add(t, 700, () => []);
       const tReset = t; t = add(t, 1700, () => [at(PALM.landmarks, 0.12, off.y)]);       // palm still off it, 1.7 s: reset
       // read the state mid-clip (before the reset) and at the end
       await p6.evaluateOnNewDocument((c, tReset) => { window.__injectClip = c; window.__tReset = tReset; }, { name: "injected", fps: 60, video: { width: 1280, height: 720 }, frames }, tReset);
@@ -189,6 +191,8 @@ try {
       // peaks while it plays (the reset at the end puts everything back)
       await p6.evaluate(() => { const pk = (window.__peak = { offX: 0, pitch: 0, spin: 0 });
         setInterval(() => { const d = document.querySelector("#frame-host iframe")?.contentDocument?.documentElement?.dataset; if (!d) return;
+          const ev = window.__gb.events.map((e) => e.type);
+          if (ev.includes("stopSpin") && !ev.includes("zoomReset") && d.spin === "0.00" && pk.stoppedYaw == null) pk.stoppedYaw = Number(d.yaw);
           pk.offX = Math.min(pk.offX, window.__gb.offset.x); pk.pitch = Math.max(pk.pitch, Number(d.pitch) || 0); pk.spin = Math.max(pk.spin, Math.abs(Number(d.spin) || 0)); }, 30); });
       await p6.waitForFunction(() => window.__gb?.spins > 0 || window.__gb?.clipDone, { timeout: 90000 });
       if (await p6.evaluate(() => window.__gb.spins > 0)) { await new Promise((r) => setTimeout(r, 300)); await p6.screenshot({ path: ".smoke/app-moved.png" }); }
@@ -197,11 +201,11 @@ try {
       const end = await p6.evaluate(() => ({ ...document.querySelector("#frame-host iframe").contentDocument.documentElement.dataset, off: window.__gb.offset, ev: window.__gb.events.map((e) => e.type),
         trace: [...new Set(window.__trace.map((r) => r.h.replace(/@.*/, "")))] }));
       const pk = await p6.evaluate(() => window.__peak), mid1 = { off: { x: pk.offX }, pitch: pk.pitch, spin: pk.spin, yaw: "" };
-      const okMid = mid1.off.x < -0.05 && mid1.pitch > 0.05 && mid1.spin > 0.5;
+      const okMid = mid1.off.x < -0.05 && mid1.pitch > 0.05 && mid1.spin > 0.5 && pk.stoppedYaw != null && Math.abs(pk.stoppedYaw) > 0.3;
       const okEnd = end.off.x === 0 && end.off.y === 0 && end.yaw === "0.000" && end.pitch === "0.000" && end.spin === "0.00";
       okMid && okEnd
-        ? pass(`one-hand gestures: ✌️ moved it ${mid1.off.x.toFixed(2)} of the width, pinky tipped it ${mid1.pitch.toFixed(2)} rad, the wave spun it (${mid1.spin.toFixed(1)} rad/s); palm reset put it all back`)
-        : fail(`one-hand gestures: ${JSON.stringify({ mid: { off: mid1.off, pitch: mid1.pitch, spin: mid1.spin, yaw: mid1.yaw }, end: { off: end.off, yaw: end.yaw, pitch: end.pitch, spin: end.spin }, ev: [...new Set(end.ev)], shapes: end.trace })}`);
+        ? pass(`one-hand gestures: ✌️ moved it ${mid1.off.x.toFixed(2)} of the width, pinky tipped it ${mid1.pitch.toFixed(2)} rad, the wave spun it (${mid1.spin.toFixed(1)} rad/s), a palm stopped it at ${pk.stoppedYaw.toFixed(2)} rad; palm reset put it all back`)
+        : fail(`one-hand gestures: ${JSON.stringify({ mid: { off: mid1.off, pitch: mid1.pitch, spin: mid1.spin, stoppedYaw: pk.stoppedYaw }, end: { off: end.off, yaw: end.yaw, pitch: end.pitch, spin: end.spin }, ev: [...new Set(end.ev)], shapes: end.trace })}`);
       await p6.close();
     }
     // ✌️ on one part of the taken-apart object: it's selected, magnified 1.5×, the rest is dust, and it drags; the dust

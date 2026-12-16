@@ -99,6 +99,7 @@ function route(cmd: Command, t: number, by: "hand" | "mouse" = "hand") {
     const chip = $("spin"); chip.textContent = cmd.speed > 0 ? "spin ↻" : "spin ↺"; chip.hidden = false;   // so a wave is visibly "seen"
     clearTimeout((chip as any)._t); (chip as any)._t = setTimeout(() => (chip.hidden = true), 900);
   }
+  else if (cmd.type === "stopSpin") bridge.stopSpin();
   else if (cmd.type === "tilt") bridge.tilt(cmd.yaw, cmd.pitch, cmd.roll);
   else if (cmd.type === "move") {
     // camera fractions → window fractions (the video is drawn larger than the window: cover)
@@ -210,7 +211,7 @@ async function main() {
     }
     // zoom: the scene's zoom, so a pinch carries on from what's on screen (also after a mouse zoom or a new object)
     // selected: the zoom anchors on it (a part zoomed into turns the others to dust)
-    const out = proc.step({ t, hands, over, inside, part, zoom: bridge.zoom, selected: gb.selected });
+    const out = proc.step({ t, hands, over, inside, part, zoom: bridge.zoom, selected: gb.selected, spinning: bridge.spinning });
     if (trace) trace.push({ t: Math.round(t), h: out.hands.map((h) => `${h.id}:${h.gesture}@${over[h.id] ?? "-"}`).join(" "), a: out.active });
     lastGesture.clear(); for (const h of out.hands) lastGesture.set(h.id, h.gesture);
     for (const c of out.commands) route(c, t);

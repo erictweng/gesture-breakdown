@@ -56,6 +56,8 @@ export const SHAPE = {
   waveGain: 2.0,      // ...spin speed (rad/s) = this × the hand's speed; a 2 widths/s flick turns it about 200° [agent]
   waveMax: 8,         // ...spin speed cap (rad/s)
   waveReturnMs: 600,  // the hand swinging back after a wave isn't a wave the other way (for this long)
+  stopHoldMs: 300,    // a palm held this long (still) while it spins stops the spin (long enough that raising a hand
+                      // to wave again doesn't brake first)
   waveQuietMs: 600,   // after a wave the palm can't start a hold (fist⇄palm) or a reset for this long
   // the change (fist ⇄ palm) is timed from when the hand STARTS to move to when it is FULLY in the end shape, using
   // openness = average fingertip distance (× hand size). Shape labels alone flip in ~0.25 s even on a slow open.
@@ -114,6 +116,8 @@ type Hand = {
   spent: Gesture | null;                            // the shape that finished the last command can't start the next
   palms: { x: number; y: number; t: number }[];     // recent palm centres (wave)
   stroke: boolean; wave: { t: number; dir: number } | null;   // mid-swipe; the last wave that fired
+  stopFor: number | null;                           // the palm (its shapeSince) that already stopped a spin
+  waved: boolean;                                   // waved and hasn't shown another shape since: can't stop its own spin
   armSince: number | null;                          // ✌️ / pinky on the object since (hold-grab dwell)
 };
 
@@ -179,7 +183,7 @@ export function createProcessor(): GestureProcessor {
         let h = hands.get(hi.id);
         if (!h) {
           h = { id: hi.id, firstSeen: t, lastSeen: t, raw: "none", rawSince: t, shape: "none", shapeSince: t, cursor: { x: 0, y: 0 }, trail: [], phase: { kind: "idle" }, spent: null,
-            palms: [], stroke: false, wave: null, armSince: null };
+            palms: [], stroke: false, wave: null, armSince: null, stopFor: null, waved: false };
           hands.set(hi.id, h);
         }
         h.lastSeen = t;
@@ -220,11 +224,19 @@ export function createProcessor(): GestureProcessor {
               const r0 = h.palms.find((q) => t - q.t <= 120) ?? p0, vr = t > r0.t ? (pc.x - r0.x) / ((t - r0.t) / 1000) : vx;
               const v = Math.abs(vr) > Math.abs(vx) ? vr : vx;
               commands.push({ type: "spin", speed: Math.max(-SHAPE.waveMax, Math.min(SHAPE.waveMax, -v * SHAPE.waveGain)) });
-              h.wave = { t, dir };
+              h.wave = { t, dir }; h.waved = true;
             }
           }
         }
         const waveQuiet = !!h.wave && t - h.wave.t < SHAPE.waveQuietMs;
+
+        // stop: while it spins, an open palm put up and held still (≥ 0.3 s) brakes it (Eric, 2026-12-16). The hand
+        // that waved can't stop its own spin until it has shown some other shape (or left view) [agent]
+        if (h.waved && h.shape !== "open_palm" && h.shape !== "none") h.waved = false;
+        if (f.spinning && h.shape === "open_palm" && !h.stroke && !moving && !h.waved && t - h.shapeSince >= SHAPE.stopHoldMs
+            && h.stopFor !== h.shapeSince && !(h.wave && t - h.wave.t < SHAPE.waveQuietMs + 100)) {
+          commands.push({ type: "stopSpin" }); h.stopFor = h.shapeSince;
+        }
 
         // 2. this hand's state machine
         const over = f.over[hi.id] ?? null;

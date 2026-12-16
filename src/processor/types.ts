@@ -31,6 +31,8 @@ export type FrameIn = {
   inside?: Record<number, boolean>;
   /** Optional: the zoom on screen now (1..3), when something other than this processor changed it. */
   zoom?: number;
+  /** Optional: the object is spinning now (after a wave), so a palm held up can stop it. */
+  spinning?: boolean;
   /** Optional: hand id → the exact part under its cursor (even for shapes that touch the footprint, like ✌️). */
   part?: Record<number, string | null>;
   /** Optional: what is selected now (a part id, "object", or null), so the zoom anchors on the app's selection. */
@@ -63,6 +65,8 @@ export type Command =
   /** A flicked open-palm wave: spin at `speed` rad/s, slowing to a stop. Positive = clockwise seen from above
    *  (its front moves left), which is what a right-to-left wave gives. */
   | { type: "spin"; speed: number }
+  /** An open palm held up while it spins: brake to a stop. */
+  | { type: "stopSpin" }
   /** Pinky fine turn, radians added: yaw (> 0 front moves left), pitch (> 0 front tips down), roll (> 0 clockwise on screen). */
   | { type: "tilt"; yaw: number; pitch: number; roll: number }
   | { type: "zoomReset" };

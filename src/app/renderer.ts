@@ -79,6 +79,9 @@ export class RendererBridge {
   spin(speed: number) { this.post({ type: "spin", speed }); }
   /** pinky fine turn, radians added */
   tilt(yaw: number, pitch: number, roll: number) { this.post({ type: "tilt", yaw, pitch, roll }); }
+  /** is it spinning now (the scene publishes its spin speed) */
+  get spinning() { try { const v = this.frame.contentDocument?.documentElement.dataset.spin; return v != null && Number(v) !== 0; } catch { return false; } }
+  stopSpin() { this.post({ type: "stopSpin" }); }
   /** back to the starting angle; stops a spin */
   resetPose() { this.post({ type: "resetPose" }); }
   setZoom(factor: number, anchor: string | null) {
