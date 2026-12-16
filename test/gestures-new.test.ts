@@ -189,6 +189,20 @@ describe("wave: a quick open-palm swipe spins it (right to left = clockwise), th
     const s = spins(run([swipe(0.8, 0.8, 200), swipe(0.8, 0.3, 250), swipe(0.3, 0.8, 250), swipe(0.8, 0.3, 250), swipe(0.3, 0.3, 300)]).out);
     expect(s.length).toBe(2); expect(s.every((v) => v > 0)).toBe(true);
   });
+  it("an easy swipe counts: 0.35 of the width in 0.5 s (0.7 widths/s, slower than Eric's sweep in clip 02)", () => {
+    const s = spins(run([swipe(0.7, 0.7, 200), swipe(0.7, 0.35, 500), swipe(0.35, 0.35, 300)]).out);
+    expect(s.length).toBe(1); expect(s[0]).toBeGreaterThan(0);
+  });
+  it("the tracker dropping the hand mid-swipe (5 frames) doesn't lose the wave", () => {
+    const s = spins(run([swipe(0.8, 0.8, 200), swipe(0.8, 0.7, 80), { ms: 80, hands: () => [] }, swipe(0.5, 0.4, 80), swipe(0.4, 0.4, 300)]).out);
+    expect(s.length).toBe(1); expect(s[0]).toBeGreaterThan(0);
+  });
+  it("a blurred palm (fingers read a bit short, so not labelled open_palm) still waves", () => {
+    const l = PALM.landmarks.map((p) => ({ ...p })), w = l[0];
+    for (const j of [6, 7, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20]) l[j] = { x: w.x + (l[j].x - w.x) * 0.85, y: w.y + (l[j].y - w.y) * 0.85, z: l[j].z };
+    const s = spins(run([{ ms: 200, hands: () => [shapeAt(l, 0.8, 0.5)], over: null }, { ms: 300, hands: (k) => [shapeAt(l, lerp(0.8, 0.4, k), 0.5)], over: null }, { ms: 300, hands: () => [shapeAt(l, 0.4, 0.5)], over: null }]).out);
+    expect(s.length).toBe(1);
+  });
   it("a slow sideways move is not a wave", () => {
     const r = run([swipe(0.8, 0.3, 2000), swipe(0.3, 0.3, 300)]);
     expect(spins(r.out)).toEqual([]);

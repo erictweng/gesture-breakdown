@@ -94,7 +94,12 @@ export const CLIPS: ClipSpec[] = [
     name: "13-two-hand-zoom", title: "Two-finger zoom", proves: "both index fingertips on the object, spread → zoom in past 1.5×, together → back out",
     steps: [{ at: 0, text: "BOTH hands: point both index fingers at the box, close together, hold still" }, { at: 1.5, text: "Slowly spread your two fingertips apart" }, { at: 4, text: "Bring them back together" }, { at: 6, text: "Drop both hands" }],
     seconds: 7, hands: 2, scene: whole, expect: { commands: ["zoom"], zoomAtLeast: 1.5 },
+  },  {
+    name: "14-wave", title: "Wave to spin", proves: "an open-palm swipe right → left spins it clockwise, left → right the other way",
+    steps: [{ at: 0, text: "Open hand up, on the RIGHT side of the screen" }, { at: 1, text: "Swipe it quickly to the LEFT" }, { at: 3, text: "Now from the left, swipe quickly to the RIGHT" }, { at: 5, text: "Drop your hand" }],
+    seconds: 6, hands: 1, scene: whole, expect: { commands: ["spin", "spin"] },
   },
+
 
 ];
 

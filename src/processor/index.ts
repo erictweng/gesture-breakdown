@@ -43,13 +43,17 @@ export const SHAPE = {
   tiltStep: 0.004,    // ...send a fine turn once it adds up to this (radians)
   moveStep: 0.001,    // ✌️ drag: send a move once it adds up to this (frame fraction)
   holdRelease: 100,   // on letting go (a finger curling, the hand dropping) undo the last this-many ms of movement
-  waveWindowMs: 160,  // wave: palm movement measured over this window
-  waveDist: 0.1,      // ...at least this far sideways (frame widths) within it
-  waveSpeed: 1.0,     // ...at least this fast (frame widths per second)
+  // wave thresholds, loosened after Eric's first try ("doesn't work at all"): his deliberate sweep in clip 02 peaks at
+  // only ~1.05 frame widths/s, and at swipe speed the tracker blurs the fingers or drops the hand for a few frames
+  waveWindowMs: 250,  // wave: palm movement measured over (a little more than) this window
+  waveGapMs: 400,     // ...a hand that vanished mid-swipe and came back counts across the gap, up to this long
+  waveDist: 0.06,     // ...at least this far sideways (frame widths)
+  waveSpeed: 0.5,     // ...at least this fast (frame widths per second)
+  waveOpen: 1.3,      // ...with the hand at least this open (a blurred palm often isn't labelled open_palm)
   waveGain: 2.0,      // ...spin speed (rad/s) = this × the hand's speed; a 2 widths/s flick turns it about 200° [agent]
   waveMax: 8,         // ...spin speed cap (rad/s)
   waveReturnMs: 600,  // the hand swinging back after a wave isn't a wave the other way (for this long)
-  waveQuietMs: 1000,  // after a wave the palm can't start a hold (fist⇄palm) or a reset for this long
+  waveQuietMs: 600,   // after a wave the palm can't start a hold (fist⇄palm) or a reset for this long
   // the change (fist ⇄ palm) is timed from when the hand STARTS to move to when it is FULLY in the end shape, using
   // openness = average fingertip distance (× hand size). Shape labels alone flip in ~0.25 s even on a slow open.
   band: 0.15,         // still "at the start shape" while openness stays within this of where it was held
@@ -194,19 +198,25 @@ export function createProcessor(): GestureProcessor {
 
         // 2d. wave: a fast sideways open-palm swipe, anywhere. Fires once per stroke; the swing back doesn't count.
         const pc = palmCentre(lm);
-        h.palms.push({ ...pc, t }); while (h.palms.length > 1 && t - h.palms[0].t > SHAPE.waveWindowMs) h.palms.shift();
+        // keep ONE point older than the window, so a gap (hand dropped for a few frames mid-swipe) still measures
+        h.palms.push({ ...pc, t }); while (h.palms.length > 2 && t - h.palms[1].t > SHAPE.waveWindowMs) h.palms.shift();
+        if (t - h.palms[0].t > SHAPE.waveWindowMs + SHAPE.waveGapMs) h.palms.shift();
         {
           const p0 = h.palms[0], dtw = (t - p0.t) / 1000, dx = pc.x - p0.x, dy = pc.y - p0.y, vx = dtw > 0 ? dx / dtw : 0;
           const handFree = !(twist && (hi.id === twist.a || hi.id === twist.b)) && !(hold && hold.id === hi.id);
           if (h.stroke && Math.abs(vx) < SHAPE.waveSpeed * 0.3) h.stroke = false;
-          if (handFree && !h.stroke && (h.shape === "open_palm" || h.raw === "open_palm") && dtw >= 0.06 && Math.abs(dx) >= SHAPE.waveDist
-              && Math.abs(vx) >= SHAPE.waveSpeed && Math.abs(dx) * SHAPE.aspect >= 2 * Math.abs(dy)
-              && (active === null || active === hi.id)) {
+          const palmish = h.shape === "open_palm" || (open >= SHAPE.waveOpen && h.shape !== "point" && h.shape !== "pinch" && h.shape !== "victory");
+          // ≥ 3 sightings in the window: a one-frame ghost hand blinking in and out is not a swipe (clip 02)
+          if (handFree && !h.stroke && palmish && h.palms.length >= 3 && dtw >= 0.06 && Math.abs(dx) >= SHAPE.waveDist
+              && Math.abs(vx) >= SHAPE.waveSpeed && Math.abs(dx) * SHAPE.aspect >= 1.5 * Math.abs(dy)) {
             const dir = Math.sign(dx);
             h.stroke = true; h.phase = { kind: "idle" };
             if (!(h.wave && h.wave.dir !== dir && t - h.wave.t < SHAPE.waveReturnMs)) {
               // right-to-left (dx < 0) spins clockwise from above (speed > 0): the front follows the hand
-              commands.push({ type: "spin", speed: Math.max(-SHAPE.waveMax, Math.min(SHAPE.waveMax, -vx * SHAPE.waveGain)) });
+              // spin speed from the hand's speed over its last ~0.12 s (the window also holds the slower start)
+              const r0 = h.palms.find((q) => t - q.t <= 120) ?? p0, vr = t > r0.t ? (pc.x - r0.x) / ((t - r0.t) / 1000) : vx;
+              const v = Math.abs(vr) > Math.abs(vx) ? vr : vx;
+              commands.push({ type: "spin", speed: Math.max(-SHAPE.waveMax, Math.min(SHAPE.waveMax, -v * SHAPE.waveGain)) });
               h.wave = { t, dir };
             }
           }

@@ -94,7 +94,11 @@ function route(cmd: Command, t: number, by: "hand" | "mouse" = "hand") {
   }
   else if (cmd.type === "zoom") bridge.setZoom(cmd.factor, cmd.anchor);
   else if (cmd.type === "rotate") bridge.rotate(cmd.delta);
-  else if (cmd.type === "spin") { gb.spins++; bridge.spin(cmd.speed); }
+  else if (cmd.type === "spin") {
+    gb.spins++; bridge.spin(cmd.speed);
+    const chip = $("spin"); chip.textContent = cmd.speed > 0 ? "spin ↻" : "spin ↺"; chip.hidden = false;   // so a wave is visibly "seen"
+    clearTimeout((chip as any)._t); (chip as any)._t = setTimeout(() => (chip.hidden = true), 900);
+  }
   else if (cmd.type === "tilt") bridge.tilt(cmd.yaw, cmd.pitch, cmd.roll);
   else if (cmd.type === "move") {
     // camera fractions → window fractions (the video is drawn larger than the window: cover)

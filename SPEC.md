@@ -83,8 +83,9 @@ read as the cursor "teleporting".
 5a. **One-hand moves — Eric (2026-12-16: "Remove using two fingers to spin the object … wave right to left … clockwise
    … hold with two fingers out on top of the object, I can move the object around … pinky … rotate it in any axis"):**
    - **Twist-to-turn is retired.** Two index fingertips on the object only zoom now.
-   - **Wave = spin (flick):** a quick open-palm swipe anywhere (≥ 0.1 of the frame width sideways within 0.16 s, at
-     ≥ 1 width/s, mostly sideways) spins the object around the vertical; right-to-left = clockwise seen from above
+   - **Wave = spin (flick):** a quick open-hand swipe anywhere (≥ 0.06 of the frame width sideways within ~0.25 s, at
+     ≥ 0.5 width/s, mostly sideways; the hand only needs to be mostly open, and a few dropped frames mid-swipe are
+     bridged; loosened after Eric's first try found nothing fired — his deliberate sweep peaks at ~1 width/s) spins the object around the vertical; right-to-left = clockwise seen from above
      (the front follows the hand). Speed = 2 × the hand's speed (rad/s, cap 8), then friction slows it to a stop
      (time constant 0.9 s) [agent: gain, friction]. One spin per stroke; the swing back within 0.6 s is ignored, so
      waving back and forth keeps adding speed one way. For 1 s after a wave the palm can't start a fist⇄palm hold
