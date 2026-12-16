@@ -18,13 +18,35 @@
     <div id="stage" class="appstage">
       <div id="frame-host" class="frame-host"></div>
       <canvas id="cursors" class="cursors"></canvas>
-      <div class="chips"><span id="mode" class="chip">…</span><span id="fps" class="chip">– fps</span><span id="lost" class="chip bad" hidden>hand lost</span></div>
+      <div id="clicker" class="clicker" hidden></div>
+      <div class="chips"><span id="mode" class="chip">…</span><span id="fps" class="chip">– fps</span><span id="zoom" class="chip" hidden>1.0×</span><span id="lost" class="chip bad" hidden>hand lost</span><span id="lowlight" class="chip bad" hidden>low light</span><span id="turning" class="chip" hidden>turning</span></div>
       <div id="hold" class="hold" hidden><span id="hold-label"></span><div class="holdbar"><div id="hold-bar"></div></div></div>
       <div id="card" class="card" hidden><b id="card-title"></b><span id="card-text"></span></div>
+      <div id="cheat" class="cheat" hidden>
+        <b>Show a hand to the camera</b>
+        <ul>
+          <li><span>☝️</span> Point and hold still: select</li>
+          <li><span>✊→✋</span> Fist on it, then open: take apart</li>
+          <li><span>✋→✊</span> Palm on it, then close: put together</li>
+          <li><span>🤏</span> Pinch on it: spread to zoom in, squeeze to zoom out</li>
+          <li><span>✋</span> Palm beside it for 1 s: reset zoom</li>
+          <li><span>☝️☝️</span> Both hands point at it, then twist: turn it</li>
+        </ul>
+      </div>
       <p id="status" class="status overlay" hidden></p>
-      <div class="pip"><video id="video" hidden></video><canvas id="preview"></canvas></div>
+      <div id="fallback" class="fallback" hidden>
+        <span id="fallback-msg"></span>
+        <button id="retry" type="button">Try the camera again</button>
+      </div>
+      <div id="pip" class="pip"><video id="video" hidden></video><canvas id="preview"></canvas></div>
     </div>
-    <p class="muted small hint">Point at the object and hold still for a moment to select it. Camera frames stay in this tab.</p>
+    <div id="tools" class="tools" hidden>
+      <button id="t-together" type="button">Take it apart</button>
+      <button id="t-zoomin" type="button" aria-label="Zoom in">Zoom +</button>
+      <button id="t-zoomout" type="button" aria-label="Zoom out">Zoom −</button>
+      <button id="t-reset" type="button">Reset zoom</button>
+    </div>
+    <p class="muted small hint" id="hint">Point at the object and hold still for a moment to select it. Camera frames stay in this tab. <a href="?mouse=1" id="use-mouse">Use the mouse instead</a></p>
   </main>
   <script type="module" src="/src/app/main.ts"></script>
 </body>

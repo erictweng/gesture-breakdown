@@ -7,8 +7,13 @@ import type { ClipFile } from "../harness/replay";
 export type Tick = { now: number; hands: HandIn[]; fps: number };
 export type Source = { kind: "camera" | "clip"; video: HTMLVideoElement | null; width: number; height: number; start(onTick: (t: Tick) => void): void };
 
-export async function cameraSource(video: HTMLVideoElement): Promise<Source> {
-  const { lm } = await createLandmarker();
+/** Throws an Error with `kind`: "model" (the hand model didn't load) or a CameraError. `phase` reports progress. */
+export async function cameraSource(video: HTMLVideoElement, phase: (p: "model" | "camera") => void = () => {}): Promise<Source> {
+  phase("model");
+  let lm;
+  try { ({ lm } = await createLandmarker()); }
+  catch (e) { throw Object.assign(new Error(`hand model failed to load: ${(e as Error).message ?? e}`), { kind: "model" }); }
+  phase("camera");
   await openCamera(video);
   return { kind: "camera", video, width: video.videoWidth, height: video.videoHeight, start: (on) => { runLoop(video, lm, on); } };
 }
