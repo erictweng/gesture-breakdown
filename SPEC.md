@@ -109,6 +109,12 @@ read as the cursor "teleporting".
      the parts come back only on zooming out (two-finger squeeze, or the palm reset).
    - **Zoom less sensitive — Eric (2026-12-16):** the fingertips' distance must change 10% before any zoom, then zoom
      = start zoom × (distance ratio)^0.6, so doubling the distance gives ≈ 1.5× instead of 2× [agent: 10%, 0.6].
+   - **✌️ drag + spread = zoom — Eric (2026-12-16: "expand their two fingers to expand the item from there, keeping
+     the motion seamless"):** while dragging, opening the V (index and middle tips apart) zooms in and closing it
+     zooms out, from the zoom on screen, at the same time as the drag. The gap must change 15% first, then zoom =
+     start × (gap ratio)^0.6 [agent]. Anchor: the selected part (else the whole object). While either finger is
+     shorter than 92% of how it started (curling to let go) the V doesn't zoom, and below 85% the grab ends — so
+     letting go never reads as a zoom out. Same 0.15 s grace and speed caps as the rest.
    - **✌️ drag:** index + middle out (ring and pinky curled), fingertips inside the object's footprint for 0.3 s →
      the object follows the palm (1:1 on screen) until the shape breaks; the last 0.1 s before letting go is undone.
      Its middle can't leave the window.

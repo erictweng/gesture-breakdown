@@ -319,3 +319,43 @@ describe("grace: the exit from a gesture is never shown (no follow-then-snap, no
     expect(first - startMove).toBeGreaterThan(250); expect(first - startMove).toBeLessThan(380);
   });
 });
+
+
+// ---- Eric 2026-12-16: "when the user uses two fingers to drag, they should be able to expand their two fingers to
+// expand the item from there, keeping the motion seamless" ----------------------------------------------------------
+describe("✌️ drag + spread the V = zoom, in one motion", () => {
+  /** the ✌️ hand with the middle finger turned `deg` away from the index (about its knuckle, real proportions) */
+  const vWith = (deg: number) => { const l = VICTORY.map((p) => ({ ...p })), A = 16 / 9, c = l[9], a = (deg * Math.PI) / 180;
+    for (const j of [10, 11, 12]) { const dx = (l[j].x - c.x) * A, dy = l[j].y - c.y;
+      l[j] = { x: c.x + (dx * Math.cos(a) - dy * Math.sin(a)) / A, y: c.y + dx * Math.sin(a) + dy * Math.cos(a), z: l[j].z }; }
+    return l; };
+  const gap = (l: Pt[]) => features(l) && Math.hypot(l[8].x - l[12].x, l[8].y - l[12].y) / Math.hypot(l[0].x - l[9].x, l[0].y - l[9].y);
+  it("a spread V still reads as ✌️, and its gap grows with the spread", () => {
+    for (const d of [-5, 10, 25]) expect(rawShape(features(vWith(d)))).toBe("victory");
+    expect(gap(vWith(25))).toBeGreaterThan(2 * gap(vWith(-5)));
+  });
+  it("spread while dragging: it moves AND zooms in; close the V again: zooms back out", () => {
+    const r = run([{ ms: 500, hands: () => [shapeAt(vWith(0), 0.5, 0.5)] },
+      { ms: 800, hands: (k) => [shapeAt(vWith(25 * k), 0.5 - 0.1 * k, 0.5)] }, { ms: 300, hands: () => [shapeAt(vWith(25), 0.4, 0.5)] }]);
+    const peak = Math.max(...r.zooms.map((z) => z.factor));
+    expect(peak).toBeGreaterThan(1.3);
+    expect(sum(r.out, "move").dx).toBeCloseTo(-0.1, 1);
+    const back = run([{ ms: 500, hands: () => [shapeAt(vWith(0), 0.5, 0.5)] }, { ms: 700, hands: (k) => [shapeAt(vWith(25 * k), 0.5, 0.5)] },
+      { ms: 300, hands: () => [shapeAt(vWith(25), 0.5, 0.5)] }, { ms: 700, hands: (k) => [shapeAt(vWith(25 * (1 - k)), 0.5, 0.5)] }, { ms: 300, hands: () => [shapeAt(vWith(0), 0.5, 0.5)] }]);
+    expect(back.lastZoom).toBeLessThan(1.1);
+  });
+  it("just dragging (the V wobbling a few degrees) doesn't zoom", () => {
+    const r = run([{ ms: 500, hands: () => [shapeAt(vWith(5), 0.5, 0.5)] }, { ms: 1500, hands: (k) => [shapeAt(vWith(5 + 3 * Math.sin(k * 25)), 0.5 - 0.15 * k, 0.5)] }]);
+    expect(r.zooms).toEqual([]);
+  });
+  it("letting go after a spread (the fingers curl, which also closes the V): the zoom holds, no bounce", () => {
+    const FIST = clip("04-disassemble").frames.find((f: any) => f.t > 1000 && f.hands.length).hands[0] as HandIn;
+    const open = shapeAt(vWith(25), 0.5, 0.5).landmarks, shut = shapeAt(FIST.landmarks, 0.5, 0.5).landmarks;
+    const curl = (k: number): HandIn => ({ ...POINT, id: 0, landmarks: open.map((p, i) => ({ x: lerp(p.x, shut[i].x, k), y: lerp(p.y, shut[i].y, k), z: p.z })) });
+    const r = run([{ ms: 500, hands: () => [shapeAt(vWith(0), 0.5, 0.5)] }, { ms: 700, hands: (k) => [shapeAt(vWith(25 * k), 0.5, 0.5)] },
+      { ms: 400, hands: () => [shapeAt(vWith(25), 0.5, 0.5)] }, { ms: 250, hands: (k) => [curl(k)] }, { ms: 500, hands: () => [{ ...FIST, id: 0 as const, landmarks: shut }] }]);
+    const z = r.zooms.map((c) => c.factor), peak = Math.max(...z);
+    expect(peak).toBeGreaterThan(1.3);
+    expect(Math.min(...z.slice(z.indexOf(peak)))).toBeGreaterThan(peak - 0.03);
+  });
+});

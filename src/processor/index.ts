@@ -40,6 +40,8 @@ export const SHAPE = {
   gapSmooth: 0.5,     // low-pass on the distance between the two fingertips while grabbed
   zoomDead: 0.1,      // two-finger zoom: the distance must change by 10% before any zoom (Eric: "less sensitive") [agent]
   zoomGain: 0.6,      // ...zoom = start zoom × (distance ratio)^0.6: doubling the distance gives ≈ 1.5× [agent]
+  vZoomDead: 0.15,    // ✌️ drag-zoom: the V's gap must change 15% before any zoom (a V wobbles more than two hands) [agent]
+  vZoomGain: 0.6,     // ...zoom = start × (gap ratio)^0.6, like the two-finger zoom
   focusZoom: 1.5,     // ✌️ grab on one part of the taken-apart object: select it and zoom to this (others turn to dust)
   aspect: 16 / 9,     // camera frame width ÷ height: angles between fingertips are measured in real proportions
   turnSmooth: 0.5,    // two-hand turn: low-pass on the steering-wheel angle
@@ -131,11 +133,15 @@ type Hand = {
 // a one-hand hold-grab: ✌️ = drag, pinky = fine turn. `cum` = everything sent so far (to undo the last moment).
 type Hold = { id: 0 | 1; kind: "move" | "tilt"; palm: { x: number; y: number }; angle: number; at: number;
   shown: { x: number; y: number; yaw: number; pitch: number; roll: number };   // what has actually been sent out
+  // ✌️ only: spreading / closing the V zooms while dragging (Eric 2026-12-16), same rules as the two-finger zoom
+  vz: { ext?: number; anchor: string; live: boolean; gap: number; ref: number; zoomAtRef: number; factor: number; shown: number; hist: { t: number; factor: number }[] } | null;
   acc: { x: number; y: number; yaw: number; pitch: number; roll: number };
   sent: { x: number; y: number; yaw: number; pitch: number; roll: number };
   hist: { t: number; x: number; y: number; yaw: number; pitch: number; roll: number }[] };
 const handAngle = (l: Pt[]) => Math.atan2(l[L.middle_mcp].y - l[L.wrist].y, (l[L.middle_mcp].x - l[L.wrist].x) * SHAPE.aspect);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+/** the gap between the ✌️ fingertips, in hand sizes */
+const vGap = (l: Pt[]) => Math.hypot(l[L.index_tip].x - l[L.middle_tip].x, l[L.index_tip].y - l[L.middle_tip].y) / Math.max(1e-6, Math.hypot(l[L.wrist].x - l[L.middle_mcp].x, l[L.wrist].y - l[L.middle_mcp].y));
 /** how fast the palm moved over the last ~0.1 s, in frame widths per second (real proportions) */
 const speedOf = (h: { palms: { x: number; y: number; t: number }[] }, t: number) => {
   const now = h.palms[h.palms.length - 1], from = h.palms.find((p) => t - p.t <= 100);
@@ -190,7 +196,7 @@ export function createProcessor(): GestureProcessor {
     step(f: FrameIn): StepOut {
       const t = f.t, commands: Command[] = [];
       if (f.selected !== undefined) selected = f.selected;                                         // the app's selection
-      if (f.zoom != null && !twist) zoom = Math.min(ZOOM.max, Math.max(ZOOM.min, f.zoom));   // mouse, object switch
+      if (f.zoom != null && !twist && !hold) zoom = Math.min(ZOOM.max, Math.max(ZOOM.min, f.zoom));   // mouse, object switch
 
       // ghosts: a second hand on top of an older one is the same hand seen twice
       const live: HandIn[] = [];
@@ -323,12 +329,20 @@ export function createProcessor(): GestureProcessor {
       if (hold) {
         const h = hands.get(hold.id), seen = !!h && live.some((k) => k.id === hold!.id);
         const want = hold.kind === "move" ? "victory" : "pinky";
-        const exiting = !!h && seen && speedOf(h, t) > SHAPE.exitSpeed;            // pulled away fast: let go now
+        // let go early: pulled away fast, or (✌️) the fingers clearly curling — 85% of their length at the grab
+        const fe0 = h && seen ? features(live.find((k) => k.id === h.id)!.landmarks) : null;
+        const curled = !!fe0 && hold.kind === "move" && hold.vz?.ext != null && Math.min(fe0.index, fe0.middle) < 0.85 * hold.vz.ext;
+        const exiting = (!!h && seen && speedOf(h, t) > SHAPE.exitSpeed) || curled;
         if (!h || !seen || h.shape !== want || exiting) {
           // let go: drop what's still waiting (the exit, never shown); if the release was seen later than the grace,
           // put back the little that was shown after the exit began
           drop("hold");
           const end = (exiting ? t - 100 : seen ? h!.rawSince : h?.lastSeen ?? t) - SHAPE.releaseLead;
+          if (hold.vz) {   // the V's zoom: keep what was shown for `end`, like the two-finger zoom
+            drop("zoom"); const v = hold.vz, keep = [...v.hist].reverse().find((e) => e.t <= end)?.factor ?? v.hist[0].factor;
+            if (Math.abs(keep - v.shown) >= 0.02) { v.shown = keep; commands.push({ type: "zoom", factor: keep, anchor: v.anchor }); }
+            zoom = v.shown;
+          }
           const back = [...hold.hist].reverse().find((e) => e.t <= end) ?? hold.hist[0];
           if (hold.kind === "move") { const dx = back.x - hold.shown.x, dy = back.y - hold.shown.y; if (Math.hypot(dx, dy) > 0.002) commands.push({ type: "move", dx, dy }); }
           else { const y = back.yaw - hold.shown.yaw, p = back.pitch - hold.shown.pitch, r = back.roll - hold.shown.roll; if (Math.max(Math.abs(y), Math.abs(p), Math.abs(r)) > 0.004) commands.push({ type: "tilt", yaw: y, pitch: p, roll: r }); }
@@ -346,6 +360,23 @@ export function createProcessor(): GestureProcessor {
           if (hold.kind === "move") {
             a.x += dx; a.y += dy;
             if (Math.hypot(a.x, a.y) >= SHAPE.moveStep) { later("hold", { type: "move", dx: a.x, dy: a.y }, t); hold.sent.x += a.x; hold.sent.y += a.y; a.x = a.y = 0; }
+            // spread the V → zoom in, close it → zoom out, from the zoom on screen
+            const v = hold.vz ??= { anchor: selected ?? "object", live: false, gap: vGap(hi.landmarks), ref: vGap(hi.landmarks), zoomAtRef: zoom, factor: zoom, shown: zoom, hist: [{ t, factor: zoom }] };
+            // fingers starting to curl (letting go) also close the V: while either is shorter than 92% of how it
+            // started, the V doesn't zoom — so letting go never reads as a zoom out
+            const fe = features(hi.landmarks); v.ext ??= Math.min(fe.index, fe.middle);
+            const curling = Math.min(fe.index, fe.middle) < 0.92 * v.ext;
+            if (!curling) v.gap += (Math.max(0.05, vGap(hi.landmarks)) - v.gap) * SHAPE.gapSmooth;
+            if (!v.live && Math.abs(v.gap / v.ref - 1) >= SHAPE.vZoomDead) { v.live = true; v.ref = v.gap; v.zoomAtRef = v.factor; }
+            if (v.live && !curling) {
+              const want = v.zoomAtRef * Math.pow(v.gap / v.ref, SHAPE.vZoomGain);
+              const stp = Math.pow(SHAPE.maxZoomRate, Math.max(0.016, (t - v.hist[v.hist.length - 1].t) / 1000));
+              const capped = Math.min(v.factor * stp, Math.max(v.factor / stp, want)), factor = Math.min(ZOOM.max, Math.max(ZOOM.min, capped));
+              if (factor !== capped) { v.ref = v.gap; v.zoomAtRef = factor; }
+              else if (capped !== want) v.zoomAtRef = factor / Math.pow(v.gap / v.ref, SHAPE.vZoomGain);
+              if (Math.abs(factor - v.factor) >= 0.01) { v.factor = zoom = factor; later("zoom", { type: "zoom", factor, anchor: v.anchor }, t); }
+            }
+            v.hist.push({ t, factor: v.factor }); while (v.hist.length > 2 && t - v.hist[1].t > 4 * SHAPE.graceMs) v.hist.shift();
           } else {
             // the front follows the hand: left → turns left (yaw > 0), down → tips down (pitch > 0), twist → rolls
             a.yaw += -dx * SHAPE.aspect * SHAPE.tiltGain; a.pitch += dy * SHAPE.tiltGain; a.roll += da * SHAPE.rollGain;
@@ -366,7 +397,7 @@ export function createProcessor(): GestureProcessor {
           if (h.armSince === null) h.armSince = t;
           if (t - h.armSince >= TIMING.dwell) {
             const zero = { x: 0, y: 0, yaw: 0, pitch: 0, roll: 0 };
-            hold = { id: h.id, kind, palm: palmCentre(hi.landmarks), angle: handAngle(hi.landmarks), at: t, acc: { ...zero }, sent: { ...zero }, shown: { ...zero }, hist: [{ t, ...zero }] };
+            hold = { id: h.id, kind, palm: palmCentre(hi.landmarks), angle: handAngle(hi.landmarks), at: t, acc: { ...zero }, sent: { ...zero }, shown: { ...zero }, hist: [{ t, ...zero }], vz: null };
             // ✌️ on ONE part of the taken-apart object (Eric, 2026-12-16): that part is selected and magnified to 1.5×,
             // which turns every other part to dust; they come back only when you zoom out again
             const part = f.part?.[h.id];
@@ -440,6 +471,7 @@ export function createProcessor(): GestureProcessor {
       while (pending.length && t - pending[0].t >= SHAPE.graceMs) {
         const p = pending.shift()!; commands.push(p.cmd);
         if (p.cmd.type === "zoom" && twist) twist.shown = p.cmd.factor;
+        if (p.cmd.type === "zoom" && hold?.vz) hold.vz.shown = p.cmd.factor;
         if (hold && p.src === "hold") { const s = hold.shown, c: any = p.cmd;
           if (c.type === "move") { s.x += c.dx; s.y += c.dy; } else if (c.type === "tilt") { s.yaw += c.yaw; s.pitch += c.pitch; s.roll += c.roll; } }
       }
