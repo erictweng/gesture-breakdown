@@ -35,7 +35,8 @@ export type FrameIn = {
   selected?: string | null;
 };
 
-export type Gesture = "point" | "fist" | "open_palm" | "pinch" | "none";
+/** victory = index + middle out (✌️, drags the object); pinky = only the pinky out (fine turn). Added 2026-12-16. */
+export type Gesture = "point" | "fist" | "open_palm" | "pinch" | "victory" | "pinky" | "none";
 
 export type HandOut = {
   id: 0 | 1;
@@ -53,8 +54,15 @@ export type Command =
    *  index fingertips zooms in, bringing them together zooms out (SPEC, Eric 2026-12-16). anchor = what was selected
    *  when the grab started (a part id), or "object". */
   | { type: "zoom"; factor: number; anchor: string }
-  /** Two-hand turn: turn the object by `delta` radians (positive = the fingertips' line turned clockwise on screen). */
+  /** Mouse drag-to-turn only (the two-hand twist turn was retired, Eric 2026-12-16): yaw by `delta` radians. */
   | { type: "rotate"; delta: number }
+  /** ✌️ drag: move the object by (dx, dy) in the same mirrored 0..1 camera space as the cursors. */
+  | { type: "move"; dx: number; dy: number }
+  /** A flicked open-palm wave: spin at `speed` rad/s, slowing to a stop. Positive = clockwise seen from above
+   *  (its front moves left), which is what a right-to-left wave gives. */
+  | { type: "spin"; speed: number }
+  /** Pinky fine turn, radians added: yaw (> 0 front moves left), pitch (> 0 front tips down), roll (> 0 clockwise on screen). */
+  | { type: "tilt"; yaw: number; pitch: number; roll: number }
   | { type: "zoomReset" };
 
 export type StepOut = {
@@ -63,8 +71,10 @@ export type StepOut = {
   active: 0 | 1 | null;
   /** Commands that fired on THIS frame. Usually empty. */
   commands: Command[];
-  /** Both hands are holding the object for a two-hand turn. */
+  /** Both hands are holding the object (the two-finger zoom grab). */
   turning?: boolean;
+  /** What a hold-grab is doing now: the two-finger zoom, a ✌️ drag, or a pinky fine turn. */
+  mode?: "zoom" | "move" | "tilt" | null;
 };
 
 export interface GestureProcessor {

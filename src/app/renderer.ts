@@ -6,6 +6,9 @@
 //   → {type:"together", value}      ← {type:"together", value}       whole (1) or apart (0); reply when settled
 //   → {type:"zoom", factor, anchor} ← {type:"zoom", value}           1..3 toward a part / "object"; 1 = normal
 //   → {type:"rotate", delta}        ← {type:"rotate", value}         turn by delta radians
+//   → {type:"spin", speed}          ← {type:"spin", value}           flick-spin, rad/s, friction
+//   → {type:"tilt", yaw, pitch, roll} ← {type:"tilt", value}         fine turn on any axis
+//   → {type:"resetPose"}                                             back to the starting angle
 export type Detail = { title: string; text: string } | null;
 export type Picked = { part: string | null; inside: boolean };
 const NOTHING: Picked = { part: null, inside: false };
@@ -72,6 +75,12 @@ export class RendererBridge {
   setTogether(v: 0 | 1) { if (!this.ready) return; this.moving = true; this.post({ type: "together", value: v }); }
   /** Turn the object around its vertical axis (radians, adds up). */
   rotate(delta: number) { this.post({ type: "rotate", delta }); }
+  /** a flicked wave: rad/s, slows to a stop (> 0 = clockwise from above) */
+  spin(speed: number) { this.post({ type: "spin", speed }); }
+  /** pinky fine turn, radians added */
+  tilt(yaw: number, pitch: number, roll: number) { this.post({ type: "tilt", yaw, pitch, roll }); }
+  /** back to the starting angle; stops a spin */
+  resetPose() { this.post({ type: "resetPose" }); }
   setZoom(factor: number, anchor: string | null) {
     this.zoom = Math.min(3, Math.max(1, factor)); this.post({ type: "zoom", factor: this.zoom, anchor }); this.onChange();
   }

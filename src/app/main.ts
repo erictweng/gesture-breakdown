@@ -6,7 +6,7 @@ import { TIMING, type Command, type FrameIn } from "../processor/types";
 import { createStandIn } from "./standin";
 import { createProcessor } from "../processor";
 import { OneEuro2 } from "./oneEuro";
-import { cameraToScreen, coverRect, cursorVisible, inside01, screenToFraction, stageRect, type Rect } from "./mapping";
+import { cameraToScreen, coverRect, cursorVisible, footprintShape, inside01, screenToFraction, stageRect, type Rect } from "./mapping";
 import { RendererBridge, type Detail } from "./renderer";
 import { cameraSource, clipSource, type Source } from "./source";
 import { LowLight, NoHand } from "./quality";
@@ -16,7 +16,7 @@ const params = new URLSearchParams(location.search);
 type Ev = { t: number; type: string; target?: string; factor?: number; refused?: string; by?: "hand" | "mouse" };
 const gb = ((window as any).__gb = {
   state: "loading", frames: 0, fps: 0, object: "", events: [] as Ev[], clipDone: false, error: "", mouse: false,
-  together: 1 as 0 | 1, zoom: 1, turning: false, selected: null as string | null, cheat: false, lowLight: false,
+  together: 1 as 0 | 1, zoom: 1, turning: false, mode: null as string | null, offset: { x: 0, y: 0 }, spins: 0, selected: null as string | null, cheat: false, lowLight: false,
   hover: null as { part: string | null; title: string | null } | null,
   cursors: {} as Record<number, { x: number; y: number }>, hold: null as { gesture: string; target: string; p: number } | null,
 });
@@ -25,10 +25,16 @@ const gb = ((window as any).__gb = {
 const stage = $("stage"), bridge = new RendererBridge($("frame-host"));
 const cursorCanvas = $("cursors") as HTMLCanvasElement, cctx = cursorCanvas.getContext("2d")!;
 const view = { W: 1, H: 1, video: { x: 0, y: 0, w: 1, h: 1 } as Rect, stage: { x: 0, y: 0, w: 1, h: 1 } as Rect, vw: 1280, vh: 720 };
+// ✌️ drag: where the object has been moved to, as a fraction of the window (kept so its middle stays on screen)
+const offset = gb.offset;
+const placeStage = () => {
+  offset.x = Math.max(-0.5, Math.min(0.5, offset.x)); offset.y = Math.max(-0.5, Math.min(0.5, offset.y));
+  const r = stageRect(view.W, view.H); view.stage = { ...r, x: r.x + offset.x * view.W, y: r.y + offset.y * view.H };
+  bridge.frame.style.transform = `translate(${view.stage.x}px, ${view.stage.y}px) scale(${view.stage.h / 960})`;
+};
 const fit = () => {
   view.W = stage.clientWidth; view.H = stage.clientHeight;
-  view.video = coverRect(view.vw, view.vh, view.W, view.H); view.stage = stageRect(view.W, view.H);
-  bridge.frame.style.transform = `translate(${view.stage.x}px, ${view.stage.y}px) scale(${view.stage.h / 960})`;
+  view.video = coverRect(view.vw, view.vh, view.W, view.H); placeStage();
   cursorCanvas.width = view.W * devicePixelRatio; cursorCanvas.height = view.H * devicePixelRatio;
 };
 new ResizeObserver(fit).observe(stage);
@@ -88,7 +94,14 @@ function route(cmd: Command, t: number, by: "hand" | "mouse" = "hand") {
   }
   else if (cmd.type === "zoom") bridge.setZoom(cmd.factor, cmd.anchor);
   else if (cmd.type === "rotate") bridge.rotate(cmd.delta);
-  else if (cmd.type === "zoomReset") bridge.setZoom(1, null);
+  else if (cmd.type === "spin") { gb.spins++; bridge.spin(cmd.speed); }
+  else if (cmd.type === "tilt") bridge.tilt(cmd.yaw, cmd.pitch, cmd.roll);
+  else if (cmd.type === "move") {
+    // camera fractions → window fractions (the video is drawn larger than the window: cover)
+    offset.x += (cmd.dx * view.video.w) / view.W; offset.y += (cmd.dy * view.video.h) / view.H; placeStage();
+  }
+  // the palm-hold reset (and the mouse Reset button) puts everything back: 1×, the middle, the starting angle
+  else if (cmd.type === "zoomReset") { bridge.setZoom(1, null); bridge.resetPose(); offset.x = offset.y = 0; placeStage(); }
 }
 
 // ---- mouse fallback ----
@@ -187,7 +200,8 @@ async function main() {
     for (const h of hands) {
       inside[h.id] = !!(bridge.ready && bridge.picked.get(`h${h.id}`)?.inside);
       const p = bridge.ready ? bridge.picked.get(`h${h.id}`) : undefined, shape = lastGesture.get(h.id);
-      over[h.id] = !p ? null : shape === "fist" || shape === "open_palm" ? (p.inside ? "object" : null) : p.part;
+      // ✌️ and pinky also touch the footprint: they move / turn the whole object
+      over[h.id] = !p ? null : footprintShape(shape) ? (p.inside ? "object" : null) : p.part;
     }
     // zoom: the scene's zoom, so a pinch carries on from what's on screen (also after a mouse zoom or a new object)
     // selected: the zoom anchors on it (a part zoomed into turns the others to dust)
@@ -211,7 +225,9 @@ async function main() {
       // SPEC (Eric, 1a): the cursor shows only while pointing or pinching. Fist/palm hide it (their contact point is
       // the palm centre, which would look like a jump) and show hold progress on the object instead.
       if (cursorVisible(h.gesture)) {
-        const ring = h.gesture === "point" && target && target !== gb.selected ? Math.min(1, held / TIMING.dwell) : 0;
+        // the ring fills while a dwell runs: point → select, ✌️ → drag, pinky → fine turn
+        const arming = (h.gesture === "victory" || h.gesture === "pinky") && target && !out.mode;
+        const ring = (h.gesture === "point" && target && target !== gb.selected) || arming ? Math.min(1, held / TIMING.dwell) : 0;
         cursors.set(h.id, { ...s, ring }); gb.cursors[h.id] = s;
       } else {
         delete gb.cursors[h.id];
@@ -219,7 +235,8 @@ async function main() {
           hold = { gesture: h.gesture, target, p: Math.min(1, held / TIMING.shapeHold) };
       }
     }
-    gb.turning = !!out.turning; $("turning").hidden = !out.turning;
+    gb.turning = !!out.turning; gb.mode = out.mode ?? null;
+    $("turning").hidden = !out.mode; $("turning").textContent = out.mode === "move" ? "moving" : out.mode === "tilt" ? "fine turn" : "zoom grab";
     drawCursors(cursors, out.active, !!out.turning);
     showHold(hold);
     // the camera IS the background: a light tint and a faint skeleton (a replayed clip has no video: full skeleton)

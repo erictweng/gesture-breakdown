@@ -2,7 +2,7 @@
 // The hands are real recorded hands (a pinch from clip 09, a point from clip 01), moved and reshaped frame by frame.
 import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
-import { createProcessor, features } from "../src/processor";
+import { createProcessor, features, palmCentre, rawShape } from "../src/processor";
 import type { Command, FrameIn, HandIn, Pt } from "../src/processor/types";
 
 const clip = (n: string) => JSON.parse(readFileSync(new URL(`./clips/${n}.json`, import.meta.url), "utf8"));
@@ -96,39 +96,106 @@ describe("two-hand zoom: both index fingertips on the object, spread = in, toget
   });
 });
 
-describe("two-hand turn: both fingertips on the object for 0.3 s, then twist the line between them", () => {
+describe("twist no longer turns (retired, Eric 2026-12-16)", () => {
   const pair = (deg: number) => {
-    const a = (deg * Math.PI) / 180, r = 0.12, cx = 0.5, cy = 0.35;
-    // positions in real proportions (x is 16:9 wide), so a 30° twist on screen is a 30° twist here
-    const dx = (Math.cos(a) * r) / (16 / 9), dy = Math.sin(a) * r;
+    const a = (deg * Math.PI) / 180, r = 0.12, cx = 0.5, cy = 0.35, dx = (Math.cos(a) * r) / (16 / 9), dy = Math.sin(a) * r;
     return [pointAt(cx - dx, cy - dy, 0), pointAt(cx + dx, cy + dy, 1)];
   };
-  it("a 30° clockwise twist turns the object 1.5 × 30° = 45°", () => {
+  it("both fingertips on it and a 30° twist: grabbed (for zoom), but nothing turns", () => {
     const r = run([{ ms: 500, hands: () => pair(0) }, { ms: 1000, hands: (k) => pair(30 * k) }, { ms: 300, hands: () => pair(30) }]);
     expect(r.turning).toBe(true);
-    expect((r.turned * 180) / Math.PI).toBeGreaterThan(40);
-    expect((r.turned * 180) / Math.PI).toBeLessThan(46);
+    expect(r.out.filter((c) => c.type === "rotate" || c.type === "tilt" || c.type === "spin")).toEqual([]);
   });
-  it("anticlockwise turns the other way", () => {
-    const r = run([{ ms: 500, hands: () => pair(0) }, { ms: 1000, hands: (k) => pair(-20 * k) }, { ms: 300, hands: () => pair(-20) }]);
-    expect((r.turned * 180) / Math.PI).toBeLessThan(-25);
+});
+
+// ---- new one-hand shapes, made from the real point hand -------------------------------------------------------
+const chain = { index: [5, 6, 7, 8], middle: [9, 10, 11, 12], ring: [13, 14, 15, 16], pinky: [17, 18, 19, 20] } as const;
+/** copy finger `from`'s shape (relative to its knuckle) onto finger `to`, scaled */
+const copyFinger = (l: Pt[], from: readonly number[], to: readonly number[], k = 1) =>
+  to.forEach((j, n) => { if (n) l[j] = { x: l[to[0]].x + (l[from[n]].x - l[from[0]].x) * k, y: l[to[0]].y + (l[from[n]].y - l[from[0]].y) * k, z: l[j].z }; });
+const VICTORY = (() => { const l = POINT.landmarks.map((p) => ({ ...p })); copyFinger(l, chain.index, chain.middle); return l; })();
+const PINKY = (() => { const l = POINT.landmarks.map((p) => ({ ...p })), straight = l.map((p) => ({ ...p }));
+  copyFinger(l, chain.middle, chain.index); copyFinger(straight, chain.index, chain.pinky, 0.85); chain.pinky.forEach((j) => (l[j] = straight[j])); return l; })();
+const PALM = (() => { for (const n of ["04-disassemble", "10-reset"]) for (const f of clip(n).frames) for (const h of f.hands)
+  if (rawShape(features(h.landmarks)) === "open_palm") return h as HandIn; throw new Error("no palm frame"); })();
+/** a hand shape (landmarks) moved so its palm centre sits at (x, y), turned by `deg` on screen about the palm */
+function shapeAt(l: Pt[], x: number, y: number, deg = 0, id: 0 | 1 = 0): HandIn {
+  const c = palmCentre(l), a = (deg * Math.PI) / 180, A = 16 / 9;
+  return { ...POINT, id, landmarks: l.map((p) => { const dx = (p.x - c.x) * A, dy = p.y - c.y;
+    return { x: x + (dx * Math.cos(a) - dy * Math.sin(a)) / A, y: y + dx * Math.sin(a) + dy * Math.cos(a), z: p.z }; }) };
+}
+const sum = (out: Command[], type: "move" | "tilt") => out.filter((c) => c.type === type).reduce((s: any, c: any) => {
+  for (const k of Object.keys(c)) if (k !== "type") s[k] = (s[k] ?? 0) + c[k]; return s; }, {} as Record<string, number>);
+
+describe("the new shapes are told apart", () => {
+  it("✌️ reads as victory, the pinky alone as pinky, and they don't break point / palm", () => {
+    expect(rawShape(features(VICTORY))).toBe("victory");
+    expect(rawShape(features(PINKY))).toBe("pinky");
+    expect(rawShape(features(POINT.landmarks))).toBe("point");
+    expect(rawShape(features(PALM.landmarks))).toBe("open_palm");
   });
-  it("holding still while grabbed doesn't drift", () => {
-    const r = run([{ ms: 500, hands: () => pair(0) }, { ms: 2000, hands: () => pair(0) }]);
-    expect(r.turning).toBe(true);
-    expect(Math.abs((r.turned * 180) / Math.PI)).toBeLessThan(1);
+});
+
+describe("✌️ drag: index + middle on the object for 0.3 s, then the object follows the hand", () => {
+  it("moves by what the hand moved after the grab", () => {
+    const r = run([{ ms: 500, hands: () => [shapeAt(VICTORY, 0.5, 0.5)] }, { ms: 800, hands: (k) => [shapeAt(VICTORY, 0.5 - 0.2 * k, 0.5 + 0.1 * k)] }, { ms: 300, hands: () => [shapeAt(VICTORY, 0.3, 0.6)] }]);
+    const m = sum(r.out, "move");
+    expect(m.dx).toBeCloseTo(-0.2, 1); expect(m.dy).toBeCloseTo(0.1, 1);
+    expect(r.out.some((c) => c.type === "select" || c.type === "tilt" || c.type === "zoom")).toBe(false);
   });
-  it("twisting before the 0.3 s grab, or off the object, turns nothing", () => {
-    expect(run([{ ms: 200, hands: () => pair(0) }, { ms: 50, hands: () => [] }, { ms: 200, hands: () => pair(10) }]).turned).toBe(0);
-    expect(run([{ ms: 500, hands: () => pair(0), over: null }, { ms: 1000, hands: (k) => pair(30 * k), over: null }]).turned).toBe(0);
+  it("not before 0.3 s on the object, and never off it", () => {
+    expect(sum(run([{ ms: 200, hands: (k) => [shapeAt(VICTORY, 0.5 - 0.2 * k, 0.5)] }]).out, "move").dx).toBeUndefined();
+    expect(sum(run([{ ms: 1200, hands: (k) => [shapeAt(VICTORY, 0.5 - 0.2 * k, 0.5)], over: null }]).out, "move").dx).toBeUndefined();
   });
-  it("one hand pointing and the other doing something else is not a turn", () => {
-    const fist = clip("04-disassemble").frames.find((f: any) => f.t > 1000 && f.hands.length).hands[0] as HandIn;
-    const r = run([{ ms: 1500, hands: (k) => [pair(30 * k)[0], { ...fist, id: 1, landmarks: fist.landmarks.map((p) => ({ ...p, x: p.x + 0.3 })) }] }]);
-    expect(r.turned).toBe(0);
+  it("letting go (the hand drops out of view fast) keeps where it was a moment before", () => {
+    const r = run([{ ms: 500, hands: () => [shapeAt(VICTORY, 0.5, 0.5)] }, { ms: 500, hands: (k) => [shapeAt(VICTORY, 0.5 + 0.1 * k, 0.5)] }, { ms: 300, hands: () => [shapeAt(VICTORY, 0.6, 0.5)] },
+      { ms: 96, hands: (k) => [shapeAt(VICTORY, 0.6, 0.5 + 0.3 * k)] }, { ms: 600, hands: () => [] }]);
+    const m = sum(r.out, "move");
+    expect(m.dx).toBeCloseTo(0.1, 1); expect(Math.abs(m.dy)).toBeLessThan(0.03);
   });
-  it("letting go with one hand ends the turn", () => {
-    const r = run([{ ms: 500, hands: () => pair(0) }, { ms: 500, hands: (k) => pair(20 * k) }, { ms: 500, hands: (k) => [pair(20 + 20 * k)[0]] }]);
-    expect((r.turned * 180) / Math.PI).toBeLessThan(31);   // only the first 20° (× 1.5) counted
+});
+
+describe("pinky fine turn: pinky on the object for 0.3 s; left/right = turn, up/down = tip, wrist twist = roll", () => {
+  it("hand left → turns left (yaw > 0), small: a 10%-of-width move is about 9°", () => {
+    const r = run([{ ms: 500, hands: () => [shapeAt(PINKY, 0.5, 0.5)] }, { ms: 600, hands: (k) => [shapeAt(PINKY, 0.5 - 0.1 * k, 0.5)] }, { ms: 300, hands: () => [shapeAt(PINKY, 0.4, 0.5)] }]);
+    const s = sum(r.out, "tilt");
+    expect((s.yaw * 180) / Math.PI).toBeGreaterThan(7); expect((s.yaw * 180) / Math.PI).toBeLessThan(11);
+    expect(Math.abs(s.pitch)).toBeLessThan(0.01); expect(Math.abs(s.roll)).toBeLessThan(0.01);
+    expect(r.out.some((c) => c.type === "move")).toBe(false);
+  });
+  it("hand down → tips down (pitch > 0); hand up → pitch < 0", () => {
+    expect(sum(run([{ ms: 500, hands: () => [shapeAt(PINKY, 0.5, 0.4)] }, { ms: 600, hands: (k) => [shapeAt(PINKY, 0.5, 0.4 + 0.15 * k)] }, { ms: 300, hands: () => [shapeAt(PINKY, 0.5, 0.55)] }]).out, "tilt").pitch).toBeGreaterThan(0.1);
+    expect(sum(run([{ ms: 500, hands: () => [shapeAt(PINKY, 0.5, 0.5)] }, { ms: 600, hands: (k) => [shapeAt(PINKY, 0.5, 0.5 - 0.15 * k)] }, { ms: 300, hands: () => [shapeAt(PINKY, 0.5, 0.35)] }]).out, "tilt").pitch).toBeLessThan(-0.1);
+  });
+  it("a 30° clockwise wrist twist rolls it 0.6 × 30° = 18° clockwise", () => {
+    const s = sum(run([{ ms: 500, hands: () => [shapeAt(PINKY, 0.5, 0.5)] }, { ms: 800, hands: (k) => [shapeAt(PINKY, 0.5, 0.5, 30 * k)] }, { ms: 300, hands: () => [shapeAt(PINKY, 0.5, 0.5, 30)] }]).out, "tilt");
+    expect((s.roll * 180) / Math.PI).toBeGreaterThan(15); expect((s.roll * 180) / Math.PI).toBeLessThan(19);
+  });
+  it("holding still doesn't drift", () => {
+    expect(sum(run([{ ms: 2500, hands: () => [shapeAt(PINKY, 0.5, 0.5)] }]).out, "tilt").yaw ?? 0).toBe(0);
+  });
+});
+
+describe("wave: a quick open-palm swipe spins it (right to left = clockwise), the swing back doesn't count", () => {
+  const swipe = (x0: number, x1: number, ms: number, id: 0 | 1 = 0): Step => ({ ms, hands: (k) => [shapeAt(PALM.landmarks, lerp(x0, x1, k), 0.5, 0, id)], over: null });
+  const spins = (out: Command[]) => out.filter((c): c is Extract<Command, { type: "spin" }> => c.type === "spin").map((c) => c.speed);
+  it("right to left: one clockwise spin (speed > 0); left to right: anticlockwise", () => {
+    const a = spins(run([swipe(0.8, 0.8, 200), swipe(0.8, 0.3, 250), swipe(0.3, 0.3, 300)]).out);
+    expect(a.length).toBe(1); expect(a[0]).toBeGreaterThan(2);
+    const b = spins(run([swipe(0.3, 0.3, 200), swipe(0.3, 0.8, 250), swipe(0.8, 0.8, 300)]).out);
+    expect(b.length).toBe(1); expect(b[0]).toBeLessThan(-2);
+  });
+  it("waving back and forth keeps spinning one way (each return swing is ignored)", () => {
+    const s = spins(run([swipe(0.8, 0.8, 200), swipe(0.8, 0.3, 250), swipe(0.3, 0.8, 250), swipe(0.8, 0.3, 250), swipe(0.3, 0.3, 300)]).out);
+    expect(s.length).toBe(2); expect(s.every((v) => v > 0)).toBe(true);
+  });
+  it("a slow sideways move is not a wave", () => {
+    const r = run([swipe(0.8, 0.3, 2000), swipe(0.3, 0.3, 300)]);
+    expect(spins(r.out)).toEqual([]);
+
+  });
+  it("after a wave, holding the palm still off the object doesn't reset for a second", () => {
+    const r = run([swipe(0.8, 0.8, 200), swipe(0.8, 0.3, 250), swipe(0.3, 0.3, 1300)]);
+    expect(r.out.some((c) => c.type === "zoomReset")).toBe(false);
   });
 });

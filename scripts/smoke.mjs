@@ -150,6 +150,60 @@ try {
       }
       await p5.close();
     }
+    // the one-hand gestures (Eric 2026-12-16), through the real app: ✌️ drag, pinky fine turn, wave spin, palm reset
+    {
+      const P = JSON.parse(readFileSync("test/clips/01-point-select.json", "utf8")).frames.find((f) => f.t >= 1200 && f.hands.length).hands[0];
+      const isPalm = (l) => { const s = Math.hypot(l[0].x - l[9].x, l[0].y - l[9].y); return [8, 12, 16, 20].every((i) => Math.hypot(l[i].x - l[0].x, l[i].y - l[0].y) / s >= 1.35); };
+      const PALM = JSON.parse(readFileSync("test/clips/04-disassemble.json", "utf8")).frames.flatMap((f) => f.hands).find((h) => isPalm(h.landmarks));
+      const ch = { index: [5, 6, 7, 8], middle: [9, 10, 11, 12], pinky: [17, 18, 19, 20] };
+      const copy = (l, from, to, k = 1) => to.forEach((j, n) => { if (n) l[j] = { x: l[to[0]].x + (l[from[n]].x - l[from[0]].x) * k, y: l[to[0]].y + (l[from[n]].y - l[from[0]].y) * k, z: l[j].z }; });
+      const V = P.landmarks.map((p) => ({ ...p })); copy(V, ch.index, ch.middle);
+      const K = P.landmarks.map((p) => ({ ...p })), S = K.map((p) => ({ ...p })); copy(K, ch.middle, ch.index); copy(S, ch.index, ch.pinky, 0.85); ch.pinky.forEach((j) => (K[j] = S[j]));
+      const pc = (l) => { const i = [0, 5, 9, 13, 17]; return { x: i.reduce((s, k) => s + l[k].x, 0) / 5, y: i.reduce((s, k) => s + l[k].y, 0) / 5 }; };
+      // `tip`: put that landmark (or the middle of two) at (x, y) instead of the palm centre
+      const at = (l, x, y, tip) => { const c = tip ? { x: tip.reduce((s, i) => s + l[i].x, 0) / tip.length, y: tip.reduce((s, i) => s + l[i].y, 0) / tip.length } : pc(l); return { ...P, id: 0, landmarks: l.map((p) => ({ x: x + p.x - c.x, y: y + p.y - c.y, z: p.z })) }; };
+      const p6 = await browser.newPage(); await p6.setViewport({ width: 1280, height: 860 });
+      p6.on("pageerror", (e) => errors.push(String(e)));
+      await p6.goto(BASE + "/?mouse=1", { waitUntil: "load" });
+      await p6.waitForFunction(() => document.querySelector("#frame-host iframe")?.contentDocument?.documentElement?.dataset.together === "1", { timeout: 60000 });
+      await new Promise((r) => setTimeout(r, 800));
+      const mid = await p6.evaluate(() => window.__gb.stageToCamera(0.5, 0.5)), off = await p6.evaluate(() => window.__gb.stageToCamera(0.5, 0.02));
+      const frames = [], add = (t0, ms, fn) => { for (let e = 0; e < ms; e += 16) frames.push({ t: t0 + e, hands: fn(e / ms) }); return t0 + ms; };
+      let t = 100;
+      const VT = [8, 12], KT = [20];
+      t = add(t, 500, () => [at(V, mid.x, mid.y, VT)]);                                    // ✌️ fingertips on it: grab
+      t = add(t, 700, (k) => [at(V, mid.x - 0.15 * k, mid.y, VT)]);                       // drag left
+      t = add(t, 300, () => [at(V, mid.x - 0.15, mid.y, VT)]);
+      t = add(t, 700, () => []);
+      t = add(t, 500, () => [at(K, mid.x - 0.15, mid.y, KT)]);                            // pinky tip on it (it moved): grab
+      t = add(t, 600, (k) => [at(K, mid.x - 0.15, mid.y + 0.12 * k, KT)]);                // down: tip
+      t = add(t, 300, () => [at(K, mid.x - 0.15, mid.y + 0.12, KT)]);
+      t = add(t, 700, () => []);
+      t = add(t, 200, () => [at(PALM.landmarks, 0.85, off.y)]);                            // palm high up, off the object
+      t = add(t, 250, (k) => [at(PALM.landmarks, 0.85 - 0.5 * k, off.y)]);               // flick right → left
+      t = add(t, 200, () => []);
+      const tReset = t; t = add(t, 1700, () => [at(PALM.landmarks, 0.12, off.y)]);       // palm still off it, 1.7 s: reset
+      // read the state mid-clip (before the reset) and at the end
+      await p6.evaluateOnNewDocument((c, tReset) => { window.__injectClip = c; window.__tReset = tReset; }, { name: "injected", fps: 60, video: { width: 1280, height: 720 }, frames }, tReset);
+      await p6.goto(BASE + "/?clip=injected&trace=1", { waitUntil: "load" });
+      // peaks while it plays (the reset at the end puts everything back)
+      await p6.evaluate(() => { const pk = (window.__peak = { offX: 0, pitch: 0, spin: 0 });
+        setInterval(() => { const d = document.querySelector("#frame-host iframe")?.contentDocument?.documentElement?.dataset; if (!d) return;
+          pk.offX = Math.min(pk.offX, window.__gb.offset.x); pk.pitch = Math.max(pk.pitch, Number(d.pitch) || 0); pk.spin = Math.max(pk.spin, Math.abs(Number(d.spin) || 0)); }, 30); });
+      await p6.waitForFunction(() => window.__gb?.spins > 0 || window.__gb?.clipDone, { timeout: 90000 });
+      if (await p6.evaluate(() => window.__gb.spins > 0)) { await new Promise((r) => setTimeout(r, 300)); await p6.screenshot({ path: ".smoke/app-moved.png" }); }
+      await p6.waitForFunction(() => window.__gb?.clipDone, { timeout: 90000 });
+      await new Promise((r) => setTimeout(r, 900));
+      const end = await p6.evaluate(() => ({ ...document.querySelector("#frame-host iframe").contentDocument.documentElement.dataset, off: window.__gb.offset, ev: window.__gb.events.map((e) => e.type),
+        trace: [...new Set(window.__trace.map((r) => r.h.replace(/@.*/, "")))] }));
+      const pk = await p6.evaluate(() => window.__peak), mid1 = { off: { x: pk.offX }, pitch: pk.pitch, spin: pk.spin, yaw: "" };
+      const okMid = mid1.off.x < -0.05 && mid1.pitch > 0.05 && mid1.spin > 0.5;
+      const okEnd = end.off.x === 0 && end.off.y === 0 && end.yaw === "0.000" && end.pitch === "0.000" && end.spin === "0.00";
+      okMid && okEnd
+        ? pass(`one-hand gestures: ✌️ moved it ${mid1.off.x.toFixed(2)} of the width, pinky tipped it ${mid1.pitch.toFixed(2)} rad, the wave spun it (${mid1.spin.toFixed(1)} rad/s); palm reset put it all back`)
+        : fail(`one-hand gestures: ${JSON.stringify({ mid: { off: mid1.off, pitch: mid1.pitch, spin: mid1.spin, yaw: mid1.yaw }, end: { off: end.off, yaw: end.yaw, pitch: end.pitch, spin: end.spin }, ev: [...new Set(end.ev)], shapes: end.trace })}`);
+      await p6.close();
+    }
     // the cheat-sheet: 3 s after the last hand (the clip above has ended)
     await page.waitForFunction(() => window.__gb.cheat, { timeout: 5000 }).then(() => pass("app: gesture cheat-sheet shows after 3 s with no hand"), () => fail("app: cheat-sheet never showed"));
   } else fail("app checks skipped: run `npm run objects` first");

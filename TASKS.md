@@ -54,6 +54,9 @@
 - [x] Two-finger zoom (spread/together) + twist; anchor = selected part; one-hand pinch retired — agent (Eric's call)
 - [x] Renderer: zooming into a part disintegrates the others (dust), tied to the zoom — agent
 - [x] Clip replay feeds every due frame (was: only the latest; flaky on a slow machine) — agent
+- [x] Retire twist-turn; wave flick-spin; ✌️ drag; pinky fine turn (yaw/pitch/roll); reset re-centres — agent (Eric's call)
+- [x] Renderer: tilt / spin / resetPose messages (camera orbit + roll) — agent
+- [ ] Record clips for wave, ✌️ drag, pinky turn on the MacBook — **Eric** (optional; synthetic tests cover them meanwhile)
 - [ ] Record clip 13 (two-finger zoom) on the MacBook — **Eric** (optional; synthetic tests cover it meanwhile)
 - [ ] Merge the renderer PR, re-pin — **Eric** merges, agent re-pins
 - [ ] Try it live: reach out and touch the object — **Eric**

@@ -80,12 +80,29 @@ read as the cursor "teleporting".
    labelled parts — Eric (R3 Q3a).
 4. **Reassemble:** open palm held 0.3 s over the exploded object, then close to fist within 0.6 s → parts glide home
    — Eric (R2 Q4a, R3 Q3a).
+5a. **One-hand moves — Eric (2026-12-16: "Remove using two fingers to spin the object … wave right to left … clockwise
+   … hold with two fingers out on top of the object, I can move the object around … pinky … rotate it in any axis"):**
+   - **Twist-to-turn is retired.** Two index fingertips on the object only zoom now.
+   - **Wave = spin (flick):** a quick open-palm swipe anywhere (≥ 0.1 of the frame width sideways within 0.16 s, at
+     ≥ 1 width/s, mostly sideways) spins the object around the vertical; right-to-left = clockwise seen from above
+     (the front follows the hand). Speed = 2 × the hand's speed (rad/s, cap 8), then friction slows it to a stop
+     (time constant 0.9 s) [agent: gain, friction]. One spin per stroke; the swing back within 0.6 s is ignored, so
+     waving back and forth keeps adding speed one way. For 1 s after a wave the palm can't start a fist⇄palm hold
+     or a reset; a reset also needs the palm held *still*.
+   - **✌️ drag:** index + middle out (ring and pinky curled), fingertips inside the object's footprint for 0.3 s →
+     the object follows the palm (1:1 on screen) until the shape breaks; the last 0.1 s before letting go is undone.
+     Its middle can't leave the window.
+   - **Pinky fine turn:** only the pinky out, its tip on the object for 0.3 s → hand left/right turns it (yaw),
+     up/down tips it (pitch), twisting the wrist on screen rolls it (0.6 × the twist). Slow: 0.9 rad per frame
+     height of movement, i.e. a move of 10% of the width ≈ 9° [agent: gains]. The front follows the hand.
+   - **Reset** (palm held still 1 s off the object, or the mouse Reset button): 1×, back in the middle, starting angle,
+     spin stopped — Eric (2026-12-16).
+   - The ring around the cursor fills during the 0.3 s grab; the chip says "moving" / "fine turn" / "zoom grab".
 5. **Magnify + turn (two hands) — Eric (2026-12-16: "two fingers need to make contact on the object and spread
    apart creates the zoom … to zoom out, both fingers need to pinch inwards … this is to replace our current features
    … pinching is a little buggy"):** both index fingertips inside the object's footprint for 0.3 s → grabbed. While
    grabbed, the distance between them is the zoom (from the zoom on screen; spread = in, together = out, 1×–3×; at a
-   limit the reference moves with the fingers), and twisting the line between them turns the object (1.5 × the
-   twist, around the vertical axis) [agent: ×1.5, yaw only]. Ends when either finger stops pointing; the zoom holds
+   limit the reference moves with the fingers). ~~Twisting the line between them turns the object~~ (retired 2026-12-16, see 5a). Ends when either finger stops pointing; the zoom holds
    (from 0.25 s before the release). Two fingertips on the object never select. **Reset:** open palm held 1 s *off*
    the object → back to 1×.
    - **Anchor:** the part selected first by pointing; with nothing selected (or the object whole) the whole object.
@@ -215,7 +232,9 @@ sub-parts by gesture).
 - Palm→fist reassembles; auto-turn; no rotate v1 — Eric (R2 Q4a); two-hand turn added — Eric (2026-12-16)
 - Pinch zoom follows movement (squeeze = out) — Eric (2026-12-16)
 - AR view: object over the camera, fixed centre, floating look, replaces the page, own milestone M3.5 — Eric (2026-12-16)
-- Zoom = two index fingertips (spread/together), twist still turns; anchor = selected part; others disintegrate, tied
+- Twist-turn retired; wave = flick spin; ✌️ = drag; pinky = fine turn on any axis; palm reset also re-centres and
+  re-angles — Eric (2026-12-16)
+- Zoom = two index fingertips (spread/together), twist still turns (twist since retired); anchor = selected part; others disintegrate, tied
   to the zoom (gone by 1.5×); one-hand pinch retired — Eric (2026-12-16)
 - Zoom 1×–3×, holds, palm reset — Eric (R2 Q5a)
 - TS interface + clip harness — Eric (R3 Q1a)

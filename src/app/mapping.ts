@@ -35,4 +35,6 @@ export function cameraToStage(p: { x: number; y: number }, r: { x0: number; x1: 
 }
 
 /** SPEC (Eric, 1a): a cursor is drawn only for point and pinch. Fist/palm act at the palm centre, hidden. */
-export const cursorVisible = (g: string) => g === "point" || g === "pinch";
+export const cursorVisible = (g: string) => g === "point" || g === "pinch" || g === "victory" || g === "pinky";
+/** Shapes that touch the object anywhere in its footprint (not one exact part). */
+export const footprintShape = (g: string | undefined) => g === "fist" || g === "open_palm" || g === "victory" || g === "pinky";

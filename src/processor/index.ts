@@ -7,8 +7,11 @@
 //   1. SHAPE   per frame: 21 points → point / fist / open_palm / pinch / none (ratios to hand size, so distance
 //              from the camera doesn't matter), then debounced so a 1–3 frame flicker never counts.
 //   2. HAND    one state machine per hand: dwell-to-select, hold-then-change (fist ⇄ palm), palm-reset.
-//   2b. GRAB   two hands: both index fingertips on the object → spread/squeeze = zoom, twist = turn (Eric 2026-12-16;
-//              replaced the one-hand thumb–index pinch zoom, which was "a little buggy").
+//   2b. GRAB   two hands: both index fingertips on the object → spread/squeeze = zoom (Eric 2026-12-16; replaced the
+//              one-hand thumb–index pinch zoom, which was "a little buggy"; its twist-to-turn was retired the same day).
+//   2c. HOLD   one hand on the object: ✌️ (index + middle) held 0.3 s → drag it around the screen; pinky alone held
+//              0.3 s → fine turn on any axis (left/right, up/down, wrist twist). Eric 2026-12-16.
+//   2d. WAVE   a quick open-palm swipe anywhere → spin (right-to-left = clockwise from above), slowing to a stop.
 //   3. ARBITER which hand is in control, ghost-hand filtering, the cooldown and the spent-shape rule.
 
 import type { Command, FrameIn, Gesture, GestureProcessor, HandIn, HandOut, Pt, StepOut } from "./types";
@@ -32,7 +35,21 @@ export const SHAPE = {
   aspect: 16 / 9,     // camera frame width ÷ height: angles between fingertips are measured in real proportions
   turnSmooth: 0.5,    // two-hand turn: low-pass on the steering-wheel angle
   turnStep: 0.01,     // ...send a turn once it adds up to this (radians, ≈ 0.6°)
-  turnGain: 1.5,      // ...object turns this many times the wheel's turn
+  turnGain: 1.5,      // (retired with the twist turn)
+  pinkyOut: 1.2,      // the pinky is short: straight out at this (× hand size)                (palm pinky ≈ 1.45)
+  holdSmooth: 0.5,    // ✌️ drag / pinky turn: low-pass on the palm centre and the hand's angle
+  tiltGain: 0.9,      // pinky turn: radians per frame-HEIGHT of hand movement (a 10%-of-width move ≈ 9°) [agent]
+  rollGain: 0.6,      // ...roll = this × the wrist's twist [agent]
+  tiltStep: 0.004,    // ...send a fine turn once it adds up to this (radians)
+  moveStep: 0.001,    // ✌️ drag: send a move once it adds up to this (frame fraction)
+  holdRelease: 100,   // on letting go (a finger curling, the hand dropping) undo the last this-many ms of movement
+  waveWindowMs: 160,  // wave: palm movement measured over this window
+  waveDist: 0.1,      // ...at least this far sideways (frame widths) within it
+  waveSpeed: 1.0,     // ...at least this fast (frame widths per second)
+  waveGain: 2.0,      // ...spin speed (rad/s) = this × the hand's speed; a 2 widths/s flick turns it about 200° [agent]
+  waveMax: 8,         // ...spin speed cap (rad/s)
+  waveReturnMs: 600,  // the hand swinging back after a wave isn't a wave the other way (for this long)
+  waveQuietMs: 1000,  // after a wave the palm can't start a hold (fist⇄palm) or a reset for this long
   // the change (fist ⇄ palm) is timed from when the hand STARTS to move to when it is FULLY in the end shape, using
   // openness = average fingertip distance (× hand size). Shape labels alone flip in ~0.25 s even on a slow open.
   band: 0.15,         // still "at the start shape" while openness stays within this of where it was held
@@ -62,6 +79,8 @@ export function rawShape(f: Features, inPinch = false): Gesture {
   const others = [f.middle, f.ring, f.pinky];
   if ([f.index, ...others].every((v) => v >= SHAPE.extended)) return "open_palm";
   if ([f.index, ...others].every((v) => v <= SHAPE.curled)) return "fist";
+  if (f.index >= SHAPE.extended && f.middle >= SHAPE.extended && f.ring <= SHAPE.curled && f.pinky <= SHAPE.curled) return "victory";
+  if (f.pinky >= SHAPE.pinkyOut && [f.index, f.middle, f.ring].every((v) => v <= SHAPE.curled)) return "pinky";
   const indexOnly = f.index >= SHAPE.indexOut && others.every((v) => v <= SHAPE.curled);
   if (indexOnly && (inPinch || f.gap <= SHAPE.pinchClosed)) return "pinch";
   if (indexOnly && f.index >= SHAPE.extended && f.gap >= SHAPE.pointGap) return "point";
@@ -86,7 +105,18 @@ type Hand = {
   trail: { x: number; y: number; t: number }[];     // recent cursor positions (stillness for dwell)
   phase: Phase;
   spent: Gesture | null;                            // the shape that finished the last command can't start the next
+  palms: { x: number; y: number; t: number }[];     // recent palm centres (wave)
+  stroke: boolean; wave: { t: number; dir: number } | null;   // mid-swipe; the last wave that fired
+  armSince: number | null;                          // ✌️ / pinky on the object since (hold-grab dwell)
 };
+
+// a one-hand hold-grab: ✌️ = drag, pinky = fine turn. `cum` = everything sent so far (to undo the last moment).
+type Hold = { id: 0 | 1; kind: "move" | "tilt"; palm: { x: number; y: number }; angle: number;
+  acc: { x: number; y: number; yaw: number; pitch: number; roll: number };
+  sent: { x: number; y: number; yaw: number; pitch: number; roll: number };
+  hist: { t: number; x: number; y: number; yaw: number; pitch: number; roll: number }[] };
+const handAngle = (l: Pt[]) => Math.atan2(l[L.middle_mcp].y - l[L.wrist].y, (l[L.middle_mcp].x - l[L.wrist].x) * SHAPE.aspect);
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 const opposite = (s: Shape2): Shape2 => (s === "fist" ? "open_palm" : "fist");
 /** Busy = mid-gesture, which is what "in control" means. Pointing at empty space isn't a gesture yet. */
@@ -99,7 +129,7 @@ export const GHOST_DIST = 0.1;
 
 // the two-hand grab. Zoom follows the fingertips' DISTANCE from a reference: spread → in, squeeze → out, from whatever
 // zoom is on screen. At 1× or 3× the reference moves with the fingers, so the very next squeeze (or spread) acts at once.
-type Grab = { a: 0 | 1; b: 0 | 1; angle: number; acc: number; anchor: string; dist: number; ref: number; zoomAtRef: number; factor: number; hist: { t: number; factor: number }[] };
+type Grab = { a: 0 | 1; b: 0 | 1; anchor: string; dist: number; ref: number; zoomAtRef: number; factor: number; hist: { t: number; factor: number }[] };
 const indexOut = (g: Gesture) => g === "point" || g === "pinch";   // thumb near or not: the index is what touches
 
 /** On release, keep the zoom from `releaseMs` before the grab let go (at `end`), if the last moment changed it. */
@@ -118,6 +148,7 @@ export function createProcessor(): GestureProcessor {
   // steering wheel, and its turn turns the object
   let twistArm: number | null = null;
   let twist: Grab | null = null;
+  let hold: Hold | null = null;
 
   return {
     step(f: FrameIn): StepOut {
@@ -140,7 +171,8 @@ export function createProcessor(): GestureProcessor {
       for (const hi of live) {
         let h = hands.get(hi.id);
         if (!h) {
-          h = { id: hi.id, firstSeen: t, lastSeen: t, raw: "none", rawSince: t, shape: "none", shapeSince: t, cursor: { x: 0, y: 0 }, trail: [], phase: { kind: "idle" }, spent: null };
+          h = { id: hi.id, firstSeen: t, lastSeen: t, raw: "none", rawSince: t, shape: "none", shapeSince: t, cursor: { x: 0, y: 0 }, trail: [], phase: { kind: "idle" }, spent: null,
+            palms: [], stroke: false, wave: null, armSince: null };
           hands.set(hi.id, h);
         }
         h.lastSeen = t;
@@ -151,12 +183,35 @@ export function createProcessor(): GestureProcessor {
         if (raw !== h.raw) { h.raw = raw; h.rawSince = t; }
         if (t - h.rawSince >= SHAPE.stableMs && h.shape !== h.raw) { h.shape = h.raw; h.shapeSince = t; }
         if (h.spent && h.shape !== h.spent && h.shape !== "none") h.spent = null;   // a different shape re-arms
-        h.cursor = h.shape === "point" || h.shape === "pinch"
-          ? { x: hi.landmarks[L.index_tip].x, y: hi.landmarks[L.index_tip].y } : palmCentre(hi.landmarks);
+        const lm = hi.landmarks;
+        h.cursor = h.shape === "point" || h.shape === "pinch" ? { x: lm[L.index_tip].x, y: lm[L.index_tip].y }
+          : h.shape === "victory" ? { x: (lm[L.index_tip].x + lm[L.middle_tip].x) / 2, y: (lm[L.index_tip].y + lm[L.middle_tip].y) / 2 }
+          : h.shape === "pinky" ? { x: lm[L.pinky_tip].x, y: lm[L.pinky_tip].y } : palmCentre(lm);
         h.trail.push({ ...h.cursor, t }); while (h.trail.length > 1 && t - h.trail[0].t > SHAPE.stillWindowMs) h.trail.shift();
         const span = t - h.trail[0].t;
         const moving = span > 0 && dist(h.trail[0], h.cursor) / (span / 1000) > SHAPE.stillSpeed;
         const open = openness(feat);
+
+        // 2d. wave: a fast sideways open-palm swipe, anywhere. Fires once per stroke; the swing back doesn't count.
+        const pc = palmCentre(lm);
+        h.palms.push({ ...pc, t }); while (h.palms.length > 1 && t - h.palms[0].t > SHAPE.waveWindowMs) h.palms.shift();
+        {
+          const p0 = h.palms[0], dtw = (t - p0.t) / 1000, dx = pc.x - p0.x, dy = pc.y - p0.y, vx = dtw > 0 ? dx / dtw : 0;
+          const handFree = !(twist && (hi.id === twist.a || hi.id === twist.b)) && !(hold && hold.id === hi.id);
+          if (h.stroke && Math.abs(vx) < SHAPE.waveSpeed * 0.3) h.stroke = false;
+          if (handFree && !h.stroke && (h.shape === "open_palm" || h.raw === "open_palm") && dtw >= 0.06 && Math.abs(dx) >= SHAPE.waveDist
+              && Math.abs(vx) >= SHAPE.waveSpeed && Math.abs(dx) * SHAPE.aspect >= 2 * Math.abs(dy)
+              && (active === null || active === hi.id)) {
+            const dir = Math.sign(dx);
+            h.stroke = true; h.phase = { kind: "idle" };
+            if (!(h.wave && h.wave.dir !== dir && t - h.wave.t < SHAPE.waveReturnMs)) {
+              // right-to-left (dx < 0) spins clockwise from above (speed > 0): the front follows the hand
+              commands.push({ type: "spin", speed: Math.max(-SHAPE.waveMax, Math.min(SHAPE.waveMax, -vx * SHAPE.waveGain)) });
+              h.wave = { t, dir };
+            }
+          }
+        }
+        const waveQuiet = !!h.wave && t - h.wave.t < SHAPE.waveQuietMs;
 
         // 2. this hand's state machine
         const over = f.over[hi.id] ?? null;
@@ -198,23 +253,72 @@ export function createProcessor(): GestureProcessor {
             }
           }
         } else if (q.kind === "resetting") {
-          if (h.shape !== "open_palm" || over !== null) h.phase = { kind: "idle" };
+          if (h.shape !== "open_palm" || over !== null || h.stroke) h.phase = { kind: "idle" };
+          else if (moving) q.since = t;                                                         // held STILL for 1 s
           else if (!q.done && t - q.since >= TIMING.zoomResetHold) { q.done = true; zoom = 1; commands.push({ type: "zoomReset" }); }
         }
 
         // start something new: only from idle, only if no other hand is in control, and not while turning
         if (twist && (hi.id === twist.a || hi.id === twist.b)) { h.phase = { kind: "idle" }; continue; }
-        if (h.phase.kind === "idle" && (active === null || active === hi.id)) {
-          if ((h.shape === "fist" || h.shape === "open_palm") && over && h.shape !== h.spent) h.phase = { kind: "holding", shape: h.shape, target: over, since: t };
+        if (hold && hold.id === hi.id) { h.phase = { kind: "idle" }; continue; }
+        if (h.phase.kind === "idle" && (active === null || active === hi.id) && !hold && !h.stroke) {
+          if ((h.shape === "fist" || h.shape === "open_palm") && over && h.shape !== h.spent && !waveQuiet) h.phase = { kind: "holding", shape: h.shape, target: over, since: t };
           else if (h.shape === "point") h.phase = { kind: "pointing", target: over, since: t, done: false };
-          else if (h.shape === "open_palm" && !over) h.phase = { kind: "resetting", since: t, done: false };
+          else if (h.shape === "open_palm" && !over && !waveQuiet) h.phase = { kind: "resetting", since: t, done: false };
         }
       }
 
-      // 3a. two-hand grab: zoom + turn
+      // 2c. one-hand hold-grab: ✌️ drag / pinky fine turn
+      if (hold) {
+        const h = hands.get(hold.id), seen = !!h && live.some((k) => k.id === hold!.id);
+        const want = hold.kind === "move" ? "victory" : "pinky";
+        if (!h || !seen || h.shape !== want) {
+          // let go: undo what the last moment did (a finger curling or the hand dropping moves the palm)
+          const end = (seen ? h!.rawSince : h?.lastSeen ?? t) - SHAPE.holdRelease;
+          const back = [...hold.hist].reverse().find((e) => e.t <= end) ?? hold.hist[0];
+          if (hold.kind === "move") { const dx = back.x - hold.sent.x, dy = back.y - hold.sent.y; if (dx || dy) commands.push({ type: "move", dx, dy }); }
+          else { const y = back.yaw - hold.sent.yaw, p = back.pitch - hold.sent.pitch, r = back.roll - hold.sent.roll; if (y || p || r) commands.push({ type: "tilt", yaw: y, pitch: p, roll: r }); }
+          if (h) h.armSince = null;
+          hold = null;
+        } else {
+          const hi = live.find((k) => k.id === h.id)!, pc = palmCentre(hi.landmarks), k = SHAPE.holdSmooth;
+          const nx = hold.palm.x + (pc.x - hold.palm.x) * k, ny = hold.palm.y + (pc.y - hold.palm.y) * k;
+          const dx = nx - hold.palm.x, dy = ny - hold.palm.y; hold.palm = { x: nx, y: ny };
+          const ang = hold.angle + wrap(handAngle(hi.landmarks) - hold.angle) * k, da = wrap(ang - hold.angle); hold.angle = ang;
+          const a = hold.acc;
+          if (hold.kind === "move") {
+            a.x += dx; a.y += dy;
+            if (Math.hypot(a.x, a.y) >= SHAPE.moveStep) { commands.push({ type: "move", dx: a.x, dy: a.y }); hold.sent.x += a.x; hold.sent.y += a.y; a.x = a.y = 0; }
+          } else {
+            // the front follows the hand: left → turns left (yaw > 0), down → tips down (pitch > 0), twist → rolls
+            a.yaw += -dx * SHAPE.aspect * SHAPE.tiltGain; a.pitch += dy * SHAPE.tiltGain; a.roll += da * SHAPE.rollGain;
+            if (Math.max(Math.abs(a.yaw), Math.abs(a.pitch), Math.abs(a.roll)) >= SHAPE.tiltStep) {
+              commands.push({ type: "tilt", yaw: a.yaw, pitch: a.pitch, roll: a.roll });
+              hold.sent.yaw += a.yaw; hold.sent.pitch += a.pitch; hold.sent.roll += a.roll; a.yaw = a.pitch = a.roll = 0;
+            }
+          }
+          hold.hist.push({ t, ...hold.sent }); while (hold.hist.length > 2 && t - hold.hist[1].t > 4 * SHAPE.holdRelease) hold.hist.shift();
+        }
+      }
+      if (!hold && !twist) {
+        for (const hi of live) {
+          const h = hands.get(hi.id)!, kind = h.shape === "victory" ? "move" : h.shape === "pinky" ? "tilt" : null;
+          const onIt = f.inside?.[h.id] ?? (f.over[h.id] ?? null) !== null;
+          if (!kind || !onIt || (active !== null && active !== h.id)) { h.armSince = null; continue; }
+          if (h.armSince === null) h.armSince = t;
+          if (t - h.armSince >= TIMING.dwell) {
+            const zero = { x: 0, y: 0, yaw: 0, pitch: 0, roll: 0 };
+            hold = { id: h.id, kind, palm: palmCentre(hi.landmarks), angle: handAngle(hi.landmarks), acc: { ...zero }, sent: { ...zero }, hist: [{ t, ...zero }] };
+            h.phase = { kind: "idle" }; h.armSince = null;
+            for (const o of hands.values()) if (o.id !== h.id) o.phase = { kind: "idle" };
+            break;
+          }
+        }
+      }
+
+      // 3a. two-hand grab: zoom
       const pointing = live.map((hi) => hands.get(hi.id)!).filter((h) => indexOut(h.shape));
       const on = (h: Hand) => f.inside?.[h.id] ?? (f.over[h.id] ?? null) !== null;
-      const angleOf = (a: Hand, b: Hand) => Math.atan2(b.cursor.y - a.cursor.y, (b.cursor.x - a.cursor.x) * SHAPE.aspect);
       if (twist) {
         const a = hands.get(twist.a), b = hands.get(twist.b);
         const seen = (h: Hand | undefined) => !!h && live.some((k) => k.id === h.id);
@@ -232,19 +336,16 @@ export function createProcessor(): GestureProcessor {
             while (twist.hist.length > 2 && t - twist.hist[1].t > 2 * SHAPE.releaseMs) twist.hist.shift();
             commands.push({ type: "zoom", factor, anchor: twist.anchor });
           }
-          let da = angleOf(a, b) - twist.angle; da = Math.atan2(Math.sin(da), Math.cos(da));   // shortest way round
-          twist.angle += da * SHAPE.turnSmooth; twist.acc += da * SHAPE.turnSmooth;
-          if (Math.abs(twist.acc) >= SHAPE.turnStep) { commands.push({ type: "rotate", delta: twist.acc * SHAPE.turnGain }); twist.acc = 0; }
         }
       }
-      if (!twist) {
+      if (!twist && !hold) {
         if (pointing.length === 2 && pointing.every(on)) {
           if (twistArm === null) twistArm = t;
           if (t - twistArm >= TIMING.dwell) {
             const [a, b] = pointing.sort((x, y) => x.cursor.x - y.cursor.x);   // a = the left fingertip
             const d0 = Math.max(0.02, Math.hypot((b.cursor.x - a.cursor.x) * SHAPE.aspect, b.cursor.y - a.cursor.y));
             // the zoom anchors on what you selected by pointing first; nothing selected = the whole object
-            twist = { a: a.id, b: b.id, angle: angleOf(a, b), acc: 0, anchor: selected ?? "object", dist: d0, ref: d0, zoomAtRef: zoom, factor: zoom, hist: [{ t, factor: zoom }] };
+            twist = { a: a.id, b: b.id, anchor: selected ?? "object", dist: d0, ref: d0, zoomAtRef: zoom, factor: zoom, hist: [{ t, factor: zoom }] };
             twistArm = null;
             for (const h of [a, b]) h.phase = { kind: "idle" };
           }
@@ -257,7 +358,7 @@ export function createProcessor(): GestureProcessor {
       for (const h of hands.values()) if (active !== null && h.id !== active && busy(h.phase)) h.phase = { kind: "idle" };
 
       const out: HandOut[] = live.map((hi) => { const h = hands.get(hi.id)!; return { id: h.id, gesture: h.shape, cursor: h.cursor }; });
-      return { hands: out, active: twist ? twist.a : active, commands, turning: !!twist };
+      return { hands: out, active: twist ? twist.a : hold ? hold.id : active, commands, turning: !!twist, mode: twist ? "zoom" : hold ? hold.kind : null };
     },
   };
 }
