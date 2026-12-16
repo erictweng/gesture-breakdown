@@ -27,6 +27,10 @@ export type FrameIn = {
    * hand id → "object" (the whole thing), a part id when the object is apart, or null (empty space).
    */
   over: Record<number, string | null>;
+  /** Optional: hand id → is its cursor inside the object's on-screen footprint (gaps between apart pieces count). */
+  inside?: Record<number, boolean>;
+  /** Optional: the zoom on screen now (1..3), when something other than this processor changed it. */
+  zoom?: number;
 };
 
 export type Gesture = "point" | "fist" | "open_palm" | "pinch" | "none";
@@ -43,8 +47,11 @@ export type Command =
   | { type: "clear" }
   | { type: "disassemble" }
   | { type: "reassemble" }
-  /** factor = current thumb–index gap ÷ gap at pinch start, clamped to 1..3. anchor = what the pinch started over. */
+  /** factor = the zoom to show, 1..3. A pinch moves it from the zoom already on screen: spreading the thumb and
+   *  index zooms in, squeezing zooms out (SPEC, Eric 2026-12-16). anchor = what the pinch started over. */
   | { type: "zoom"; factor: number; anchor: string }
+  /** Two-hand turn: turn the object by `delta` radians (positive = the fingertips' line turned clockwise on screen). */
+  | { type: "rotate"; delta: number }
   | { type: "zoomReset" };
 
 export type StepOut = {
@@ -53,6 +60,8 @@ export type StepOut = {
   active: 0 | 1 | null;
   /** Commands that fired on THIS frame. Usually empty. */
   commands: Command[];
+  /** Both hands are holding the object for a two-hand turn. */
+  turning?: boolean;
 };
 
 export interface GestureProcessor {

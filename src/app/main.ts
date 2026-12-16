@@ -16,7 +16,7 @@ const params = new URLSearchParams(location.search);
 type Ev = { t: number; type: string; target?: string; factor?: number; refused?: string; by?: "hand" | "mouse" };
 const gb = ((window as any).__gb = {
   state: "loading", frames: 0, fps: 0, object: "", events: [] as Ev[], clipDone: false, error: "", mouse: false,
-  together: 1 as 0 | 1, zoom: 1, selected: null as string | null, cheat: false, lowLight: false,
+  together: 1 as 0 | 1, zoom: 1, turning: false, selected: null as string | null, cheat: false, lowLight: false,
   hover: null as { part: string | null; title: string | null } | null,
   cursors: {} as Record<number, { x: number; y: number }>, hold: null as { gesture: string; target: string; p: number } | null,
 });
@@ -62,7 +62,6 @@ addEventListener("keydown", (e) => {
 // ---- command router: processor (or mouse) commands → renderer messages, through the scene filter ----
 // SPEC: disassemble only when whole, reassemble only when apart, and shape commands during the 900 ms together
 // animation are ignored. A refused command is still logged (with why), so a test can tell "refused" from "never sent".
-let zoomBase = 1;
 const select = (target: string | null) => { gb.selected = target; bridge.highlight(target); };
 function route(cmd: Command, t: number, by: "hand" | "mouse" = "hand") {
   const ev: Ev = { t: Math.round(t), type: cmd.type, by, ...("target" in cmd ? { target: cmd.target } : {}), ...(cmd.type === "zoom" ? { factor: Math.round(cmd.factor * 100) / 100 } : {}) };
@@ -75,9 +74,8 @@ function route(cmd: Command, t: number, by: "hand" | "mouse" = "hand") {
     if (bridge.together === want) { ev.refused = want ? "already whole" : "already apart"; return; }
     select(null); bridge.setTogether(want);
   }
-  // a hand's zoom factor is relative to the start of its pinch (SPEC), so a second pinch carries on from the zoom
-  // already on screen instead of jumping back to 1× [agent]; the mouse sends absolute factors
-  else if (cmd.type === "zoom") bridge.setZoom(by === "hand" ? zoomBase * cmd.factor : cmd.factor, cmd.anchor);
+  else if (cmd.type === "zoom") bridge.setZoom(cmd.factor, cmd.anchor);
+  else if (cmd.type === "rotate") bridge.rotate(cmd.delta);
   else if (cmd.type === "zoomReset") bridge.setZoom(1, null);
 }
 
@@ -88,10 +86,20 @@ function mouseMode(message: string) {
   $("fallback-msg").textContent = message; $("fallback").hidden = false; $("tools").hidden = false; $("clicker").hidden = false;
   $("pip").hidden = true; $("status").hidden = true; $("cheat").hidden = true; $("use-mouse").hidden = true;
   $("mode").textContent = "mouse"; $("fps").hidden = true;
-  $("hint").firstChild!.textContent = "Click the object to select it (click again or click empty space to clear). Scroll to zoom. ";
+  $("hint").firstChild!.textContent = "Click the object to select it (click again or click empty space to clear). Drag sideways to turn it. Scroll to zoom. ";
 }
 $("retry").onclick = () => { const u = new URL(location.href); u.searchParams.delete("mouse"); location.href = u.toString(); };
+// drag sideways on the stage to turn the object (mouse mode); a drag isn't a click
+let drag: { x: number; moved: boolean } | null = null, dragged = false;
+$("clicker").addEventListener("pointerdown", (e) => { drag = { x: e.clientX, moved: false }; dragged = false; });
+$("clicker").addEventListener("pointermove", (e) => {
+  if (!drag || !(e.buttons & 1)) return;
+  const dx = e.clientX - drag.x;
+  if (Math.abs(dx) >= 2) { drag.moved = dragged = true; drag.x = e.clientX; route({ type: "rotate", delta: dx * 0.01 }, performance.now() - now0, "mouse"); }
+});
+addEventListener("pointerup", () => { drag = null; });
 $("clicker").addEventListener("click", async (e) => {
+  if (dragged) { dragged = false; return; }
   const r = stage.getBoundingClientRect();
   const part = await bridge.pickOnce({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
   const t = performance.now() - now0;
@@ -147,7 +155,7 @@ async function main() {
   const filters = new Map<number, OneEuro2>();
   const dwell = new Map<number, { target: string | null; since: number }>();
   const lowLight = new LowLight(), noHand = new NoHand(performance.now());
-  let lastSeen = -Infinity, sawHand = false, pinching = false;
+  let lastSeen = -Infinity, sawHand = false;
   const lastGesture = new Map<number, string>();
   const trace = params.get("trace") === "1" ? ((window as any).__trace = [] as { t: number; h: string; a: number | null }[]) : null;
   gb.state = "tracking";
@@ -160,16 +168,15 @@ async function main() {
     // A pointing or pinching fingertip names the exact part under it. A fist or palm acts on the WHOLE object, and a
     // palm is big: anywhere inside the object's footprint counts as "on the object", including the gaps between
     // pieces once it's apart (clip 08: a palm resting on the exploded object must not reset the zoom) [agent].
-    const over: FrameIn["over"] = {};
+    const over: FrameIn["over"] = {}, inside: Record<number, boolean> = {};
     for (const h of hands) {
+      inside[h.id] = !!(bridge.ready && bridge.picked.get(`h${h.id}`)?.inside);
       const p = bridge.ready ? bridge.picked.get(`h${h.id}`) : undefined, shape = lastGesture.get(h.id);
       over[h.id] = !p ? null : shape === "fist" || shape === "open_palm" ? (p.inside ? "object" : null) : p.part;
     }
-    const out = proc.step({ t, hands, over });
+    // zoom: the scene's zoom, so a pinch carries on from what's on screen (also after a mouse zoom or a new object)
+    const out = proc.step({ t, hands, over, inside, zoom: bridge.zoom });
     if (trace) trace.push({ t: Math.round(t), h: out.hands.map((h) => `${h.id}:${h.gesture}@${over[h.id] ?? "-"}`).join(" "), a: out.active });
-    const pinchNow = out.hands.some((h) => h.gesture === "pinch" && (out.active === null || out.active === h.id));
-    if (pinchNow && !pinching) zoomBase = bridge.zoom;
-    pinching = pinchNow;
     lastGesture.clear(); for (const h of out.hands) lastGesture.set(h.id, h.gesture);
     for (const c of out.commands) route(c, t);
 
@@ -196,7 +203,8 @@ async function main() {
           hold = { gesture: h.gesture, target, p: Math.min(1, held / TIMING.shapeHold) };
       }
     }
-    drawCursors(cursors, out.active);
+    gb.turning = !!out.turning; $("turning").hidden = !out.turning;
+    drawCursors(cursors, out.active, !!out.turning);
     showHold(hold);
     drawFrame(pctx, source.video, hands, { labels: new Map(out.hands.map((h) => [h.id, h.gesture])) });
 
@@ -216,9 +224,14 @@ function showHold(h: { gesture: string; target: string; p: number } | null) {
   ($("hold-bar") as HTMLElement).style.width = `${Math.round(h.p * 100)}%`;
 }
 
-function drawCursors(cursors: Map<number, { x: number; y: number; ring: number }>, active: number | null) {
+function drawCursors(cursors: Map<number, { x: number; y: number; ring: number }>, active: number | null, turning = false) {
   const W = cursorCanvas.width, H = cursorCanvas.height, r = 16 * devicePixelRatio;
   cctx.clearRect(0, 0, W, H);
+  if (turning && cursors.size === 2) {   // the "steering wheel": a line between the two fingertips
+    const [a, b] = [...cursors.values()];
+    cctx.setLineDash([8 * devicePixelRatio, 6 * devicePixelRatio]); cctx.lineWidth = 3 * devicePixelRatio; cctx.strokeStyle = "rgba(91,78,224,.85)";
+    cctx.beginPath(); cctx.moveTo(a.x * W, a.y * H); cctx.lineTo(b.x * W, b.y * H); cctx.stroke(); cctx.setLineDash([]);
+  }
   for (const [id, c] of cursors) {
     const x = c.x * W, y = c.y * H, col = HAND_COLOURS[id as 0 | 1];
     cctx.lineWidth = 3 * devicePixelRatio; cctx.strokeStyle = "rgba(0,0,0,.35)";

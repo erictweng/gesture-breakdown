@@ -5,6 +5,7 @@
 //   → {type:"highlight", part}      ← {type:"hover", part, detail}   light it up, and its name + text
 //   → {type:"together", value}      ← {type:"together", value}       whole (1) or apart (0); reply when settled
 //   → {type:"zoom", factor, anchor} ← {type:"zoom", value}           1..3 toward a part / "object"; 1 = normal
+//   → {type:"rotate", delta}        ← {type:"rotate", value}         turn by delta radians
 export type Detail = { title: string; text: string } | null;
 export type Picked = { part: string | null; inside: boolean };
 const NOTHING: Picked = { part: null, inside: false };
@@ -64,6 +65,8 @@ export class RendererBridge {
   }
   highlight(part: string | null) { this.post({ type: "highlight", part }); }
   setTogether(v: 0 | 1) { if (!this.ready) return; this.moving = true; this.post({ type: "together", value: v }); }
+  /** Turn the object around its vertical axis (radians, adds up). */
+  rotate(delta: number) { this.post({ type: "rotate", delta }); }
   setZoom(factor: number, anchor: string | null) {
     this.zoom = Math.min(3, Math.max(1, factor)); this.post({ type: "zoom", factor: this.zoom, anchor }); this.onChange();
   }

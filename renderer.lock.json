@@ -1,5 +1,5 @@
 {
   "repo": "https://github.com/erictweng/artifact-renderer.git",
-  "commit": "7f9e311894614c74aae6d0f0bf1a0bd56d8a8950",
+  "commit": "dfc9a3bd6c25594e7910157973af0241b2c20600",
   "note": "artifact-renderer branch m16-zoom (zoom hook + inside footprint). Re-pin to main once that PR merges."
 }

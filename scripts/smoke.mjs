@@ -103,10 +103,13 @@ try {
       // batches) that drift sometimes dwells long enough to clear and reselect. Its END state is still checked.
       if (spec.name !== "03-left-select" && seq.join(",") !== spec.expect.commands.join(",")) why.push(`commands [${seq.join(", ")}] want [${spec.expect.commands.join(", ")}]`);
       if (g.together !== together) why.push(`together=${g.together} want ${together}`);
-      if (zoomClip ? !(g.zoom >= (spec.expect.zoomAtLeast ?? 1.05)) : g.zoom !== zoom) why.push(`zoom ${g.zoom} want ${zoomClip ? "≥ " + (spec.expect.zoomAtLeast ?? 1.05) : zoom}`);
+      // zoom clips: the peak must reach the clip's target, and it must still be zoomed at the end (clip 09 squeezes
+      // halfway back, which now zooms back out part of the way: SPEC, squeeze = zoom out)
+      const peak = Math.max(1, ...g.ev.filter((e) => e.type === "zoom").map((e) => e.factor));
+      if (zoomClip ? !(peak >= (spec.expect.zoomAtLeast ?? 1.05) && g.zoom >= 1.05) : g.zoom !== zoom) why.push(`zoom ${g.zoom} (peak ${peak}) want ${zoomClip ? "peak ≥ " + (spec.expect.zoomAtLeast ?? 1.05) + ", end > 1" : zoom}`);
       if (!!g.selected !== selected) why.push(`selected=${g.selected} want ${selected ? "something" : "nothing"}`);
       why.length ? fail(`app end state, clip ${spec.name}: ${why.join("; ")}`)
-        : pass(`app end state, clip ${spec.name}: ${together ? "whole" : "apart"}, zoom ${g.zoom}×, ${selected ? "selected " + g.selected : "nothing selected"}`);
+        : pass(`app end state, clip ${spec.name}: ${together ? "whole" : "apart"}, zoom ${g.zoom}×${zoomClip ? ` (peak ${peak}×)` : ""}, ${selected ? "selected " + g.selected : "nothing selected"}`);
       if (spec.name === "09-zoom") await page.screenshot({ path: ".smoke/app-zoom.png" });
     }
     // the cheat-sheet: 3 s after the last hand (the clip above has ended)
@@ -151,6 +154,14 @@ try {
     const s2 = await p4.evaluate(() => ({ together: window.__gb.together, zoom: window.__gb.zoom }));
     s1.together === 0 && s1.zoom === 1.5 && s1.chip === "1.5×" && s1.label === "Put it together" && s2.together === 1 && s2.zoom === 1
       ? pass("mouse: buttons take apart, zoom to 1.5× (chip shows it), reset zoom and put it back together") : fail(`mouse buttons: ${JSON.stringify({ s1, s2 })}`);
+    // drag sideways turns it (renderer publishes its yaw), and a drag doesn't count as a click
+    const sel0 = await p4.evaluate(() => window.__gb.selected);
+    await p4.mouse.move(box.x + box.w * 0.3, box.y + box.h * 0.85); await p4.mouse.down();
+    for (let k = 1; k <= 10; k++) await p4.mouse.move(box.x + box.w * (0.3 + k * 0.02), box.y + box.h * 0.85);
+    await p4.mouse.up(); await new Promise((r) => setTimeout(r, 300));
+    const yaw = await p4.evaluate(() => Number(document.querySelector("#frame-host iframe").contentDocument.documentElement.dataset.yaw || 0));
+    const sel1 = await p4.evaluate(() => window.__gb.selected);
+    yaw > 1 && sel1 === sel0 ? pass(`mouse: dragging sideways turns the object (yaw ${yaw.toFixed(2)} rad), without clicking`) : fail(`mouse drag: yaw ${yaw}, selected ${sel0} → ${sel1}`);
     await p4.close();
   }
 

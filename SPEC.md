@@ -22,7 +22,7 @@ Goals
 - Finish ASAP; no fixed dates — Eric.
 
 Non-goals (v1)
-- Rotate gesture (object auto-turns slowly; rotate is v2) — Eric.
+- ~~Rotate gesture (rotate is v2) — Eric.~~ Two-hand turn added in M3 — Eric (2026-12-16).
 - Arbitrary GLB/GLTF models (renderer library only) — Eric.
 - Running on the Mac mini (it has no camera) or a Python/socket bridge — Eric.
 - Switching objects by gesture [agent] (see Core flow 6).
@@ -80,9 +80,17 @@ read as the cursor "teleporting".
    labelled parts — Eric (R3 Q3a).
 4. **Reassemble:** open palm held 0.3 s over the exploded object, then close to fist within 0.6 s → parts glide home
    — Eric (R2 Q4a, R3 Q3a).
-5. **Magnify:** pinch (thumb + index) starts over the object or a part; zoom = current thumb–index gap ÷ gap at pinch
-   start, clamped 1×–3×, anchored on what was under the cursor; zoom holds on release. **Reset:** open palm held 1 s
+5. **Magnify:** pinch (thumb + index) starts over the object or a part; the zoom follows the gap's movement from the
+   zoom already on screen: spreading zooms in, squeezing zooms out, clamped 1×–3× (at a limit the reference moves
+   with the fingers, so the next squeeze or spread acts at once), anchored on what was under the cursor; zoom holds on
+   release — Eric (2026-12-16: "if I compress with a pinch, then it zooms out and if I expand … it should zoom in";
+   before, a second pinch at 3× could never zoom out). **Reset:** open palm held 1 s
    *off* the object → back to 1× — Eric (R1 Q4a, R2 Q5a, R3 Q3a).
+5b. **Turn (two hands):** both hands point at the object (both fingertips inside its footprint) for 0.3 s → grabbed;
+   twisting the line between the fingertips like a steering wheel turns the object around its vertical axis
+   (1.5 × the twist) — Eric (2026-12-16: "if left and right cursor are both on the module, I should be able to rotate
+   and turn the module"). The mapping (twist, ×1.5, yaw only) is [agent]. Ends when either hand stops pointing.
+   Mouse mode: drag sideways [agent].
 6. **Switch object** [agent]: on-screen object picker (mouse / keyboard ←→). Gesture switching is v2.
 7. **No camera / permission denied:** short message + mouse fallback (click selects, buttons take apart / put together
    / zoom) — Eric (R4 Q5a).
@@ -122,7 +130,7 @@ read as the cursor "teleporting".
     cursor" arrives a frame late, so the first pinch frame said "nothing" in clip 09.
   - **Releasing a pinch keeps the zoom from 0.25 s before the release.** Opening the fingers or dropping the hand
     squeezes the gap in its last ~0.15 s (clip 09 went 3× → 1× as the hand dropped).
-  - **A second pinch carries on from the zoom on screen** (factor × the zoom when the pinch started), not from 1×.
+  - **A second pinch carries on from the zoom on screen**, not from 1× (the app passes the scene's zoom in `FrameIn`).
   - The scene filter lives in the app's router too: a refused command is logged with why (`already whole`, `moving`).
 
 ## Data model
@@ -169,7 +177,7 @@ No persistent data. In-memory only: per-hand track (id, last landmarks, gesture,
 
 ## MVP scope / v2 backlog
 MVP: everything in Core flows 1–7, video, public link.
-v2: rotate gesture, gesture object switching, downloaded GLB models, both-hands zoom, per-part disassembly (`open`
+v2: tilt (turning around the horizontal axis), gesture object switching, downloaded GLB models, both-hands zoom, per-part disassembly (`open`
 sub-parts by gesture).
 
 ## Milestones & acceptance criteria — Eric (R4 Q3a)
@@ -194,7 +202,8 @@ sub-parts by gesture).
 - Eric writes processor; agent builds + teaches the rest — Eric (R2 Q1)
 - Video first, public link last — Eric (R2 Q2a)
 - Start whole; select highlights + name; part detail when apart — Eric (R2 Q3a)
-- Palm→fist reassembles; auto-turn; no rotate v1 — Eric (R2 Q4a)
+- Palm→fist reassembles; auto-turn; no rotate v1 — Eric (R2 Q4a); two-hand turn added — Eric (2026-12-16)
+- Pinch zoom follows movement (squeeze = out) — Eric (2026-12-16)
 - Zoom 1×–3×, holds, palm reset — Eric (R2 Q5a)
 - TS interface + clip harness — Eric (R3 Q1a)
 - docs/M<N>.md + walkthrough + 3 questions — Eric (R3 Q2a)
