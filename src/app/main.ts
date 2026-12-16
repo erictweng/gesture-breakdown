@@ -6,7 +6,7 @@ import { TIMING, type Command, type FrameIn } from "../processor/types";
 import { createStandIn } from "./standin";
 import { createProcessor } from "../processor";
 import { OneEuro2 } from "./oneEuro";
-import { cameraToStage, cursorVisible } from "./mapping";
+import { cameraToScreen, coverRect, cursorVisible, inside01, screenToFraction, stageRect, type Rect } from "./mapping";
 import { RendererBridge, type Detail } from "./renderer";
 import { cameraSource, clipSource, type Source } from "./source";
 import { LowLight, NoHand } from "./quality";
@@ -21,15 +21,22 @@ const gb = ((window as any).__gb = {
   cursors: {} as Record<number, { x: number; y: number }>, hold: null as { gesture: string; target: string; p: number } | null,
 });
 
-// ---- stage: the renderer page (1440×960) scaled to fit, with the cursor layer on top ----
+// ---- the AR view: camera full-window (cover), the renderer page centred on top, the cursor layer over both ----
 const stage = $("stage"), bridge = new RendererBridge($("frame-host"));
 const cursorCanvas = $("cursors") as HTMLCanvasElement, cctx = cursorCanvas.getContext("2d")!;
+const view = { W: 1, H: 1, video: { x: 0, y: 0, w: 1, h: 1 } as Rect, stage: { x: 0, y: 0, w: 1, h: 1 } as Rect, vw: 1280, vh: 720 };
 const fit = () => {
-  const w = stage.clientWidth, h = stage.clientHeight;
-  bridge.frame.style.transform = `scale(${w / 1440})`;
-  cursorCanvas.width = w * devicePixelRatio; cursorCanvas.height = h * devicePixelRatio;
+  view.W = stage.clientWidth; view.H = stage.clientHeight;
+  view.video = coverRect(view.vw, view.vh, view.W, view.H); view.stage = stageRect(view.W, view.H);
+  bridge.frame.style.transform = `translate(${view.stage.x}px, ${view.stage.y}px) scale(${view.stage.h / 960})`;
+  cursorCanvas.width = view.W * devicePixelRatio; cursorCanvas.height = view.H * devicePixelRatio;
 };
 new ResizeObserver(fit).observe(stage);
+/** camera point → { screen fraction (for drawing), stage fraction or null when off the renderer page (for picking) } */
+const place = (p: { x: number; y: number }) => {
+  const s = cameraToScreen(p, view.video), f = screenToFraction(s, view.stage);
+  return { screen: { x: s.x / view.W, y: s.y / view.H }, stage: inside01(f) ? f : null };
+};
 
 // ---- name card: whatever the renderer says is highlighted ----
 bridge.onHover = (part: string | null, d: Detail) => {
@@ -84,9 +91,8 @@ const now0 = performance.now();
 function mouseMode(message: string) {
   gb.mouse = true;
   $("fallback-msg").textContent = message; $("fallback").hidden = false; $("tools").hidden = false; $("clicker").hidden = false;
-  $("pip").hidden = true; $("status").hidden = true; $("cheat").hidden = true; $("use-mouse").hidden = true;
+  $("preview").hidden = true; $("status").hidden = true; $("cheat").hidden = true; $("use-mouse").hidden = true;
   $("mode").textContent = "mouse"; $("fps").hidden = true;
-  $("hint").firstChild!.textContent = "Click the object to select it (click again or click empty space to clear). Drag sideways to turn it. Scroll to zoom. ";
 }
 $("retry").onclick = () => { const u = new URL(location.href); u.searchParams.delete("mouse"); location.href = u.toString(); };
 // drag sideways on the stage to turn the object (mouse mode); a drag isn't a click
@@ -100,8 +106,8 @@ $("clicker").addEventListener("pointermove", (e) => {
 addEventListener("pointerup", () => { drag = null; });
 $("clicker").addEventListener("click", async (e) => {
   if (dragged) { dragged = false; return; }
-  const r = stage.getBoundingClientRect();
-  const part = await bridge.pickOnce({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
+  const r = stage.getBoundingClientRect(), f = screenToFraction({ x: e.clientX - r.left, y: e.clientY - r.top }, view.stage);
+  const part = inside01(f) ? await bridge.pickOnce(f) : null;
   const t = performance.now() - now0;
   if (part && part !== gb.selected) route({ type: "select", target: part }, t, "mouse");
   else if (gb.selected) route({ type: "clear" }, t, "mouse");
@@ -126,7 +132,7 @@ async function main() {
   choose(objects.some((o) => o.id === params.get("object")) ? params.get("object")! : "nintendo-game-boy");
   // tests: start zoomed in (to see a zoom reset), once the renderer is up
   const z0 = Number(params.get("zoom"));
-  if (z0 > 1) { const once = bridge.onReady; bridge.onReady = () => { once(); bridge.setZoom(z0, "object"); bridge.onReady = once; }; }
+  if (z0 > 1) bridge.whenReady().then(() => bridge.setZoom(z0, "object"));
 
   if (params.get("mouse") === "1") { gb.state = "mouse"; mouseMode("Mouse mode."); return; }
 
@@ -148,6 +154,7 @@ async function main() {
   showStatus(null);
   const preview = $("preview") as HTMLCanvasElement, pctx = preview.getContext("2d")!;
   preview.width = source.width; preview.height = source.height;
+  view.vw = source.width; view.vh = source.height; fit();
   $("mode").textContent = `${source.kind === "clip" ? `replaying ${clip}` : "camera"}${params.get("proc") === "standin" ? " · M1 stand-in" : ""}`;
 
   // the real processor (src/processor, M2); ?proc=standin brings back the M1 stand-in for comparison
@@ -162,6 +169,9 @@ async function main() {
   // the cheat-sheet runs on its own timer: when no hand is in view the camera loop may hand us nothing to react to
   setInterval(() => { gb.cheat = noHand.showing(performance.now()); $("cheat").hidden = !gb.cheat; }, 200);
 
+  // a replayed clip waits for the 3D page: its timing assumes the object is there from frame one (under load the
+  // page took >1 s, and clip 06's palm hold ran out before anything answered "what's under the hand")
+  if (source.kind === "clip") await bridge.whenReady();
   source.start(({ now, hands, fps }) => {
     const t = now - t0;
     // `over` = what the renderer found under each hand's cursor last frame (the contract's one-frame delay)
@@ -187,8 +197,8 @@ async function main() {
     let hold: { gesture: string; target: string; p: number } | null = null;
     for (const h of out.hands) {
       if (!filters.has(h.id)) filters.set(h.id, new OneEuro2());
-      const s = cameraToStage(filters.get(h.id)!.filter(h.cursor, now));
-      bridge.pick(`h${h.id}`, s);
+      const { screen: s, stage: st } = place(filters.get(h.id)!.filter(h.cursor, now));
+      bridge.pick(`h${h.id}`, st);
       const target = over[h.id] ?? null, d = dwell.get(h.id);
       if (!d || d.target !== target) dwell.set(h.id, { target, since: t });
       const held = t - dwell.get(h.id)!.since;
@@ -206,7 +216,8 @@ async function main() {
     gb.turning = !!out.turning; $("turning").hidden = !out.turning;
     drawCursors(cursors, out.active, !!out.turning);
     showHold(hold);
-    drawFrame(pctx, source.video, hands, { labels: new Map(out.hands.map((h) => [h.id, h.gesture])) });
+    // the camera IS the background: a light tint and a faint skeleton (a replayed clip has no video: full skeleton)
+    drawFrame(pctx, source.video, hands, source.video ? { tint: 0.06, skeleton: "faint" } : { labels: new Map(out.hands.map((h) => [h.id, h.gesture])) });
 
     if (hands.length) { lastSeen = now; sawHand = true; noHand.seen(now); }
     $("lost").hidden = !(sawHand && now - lastSeen > TIMING.lostFreeze);

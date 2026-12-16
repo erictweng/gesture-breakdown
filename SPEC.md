@@ -139,8 +139,13 @@ No persistent data. In-memory only: per-hand track (id, last landmarks, gesture,
 (landmarks only, no video) + `<name>.expect.json` (expected commands with time windows) [agent].
 
 ## Screens & states
-- **Main:** renderer scene full window; custom cursor per hand (ring fills during the 0.3 s dwell); corner preview
-  (mirrored camera, skeleton, gesture name, `hand lost` chip) — Eric (R3 Q5a); object picker; zoom badge (`1.8×`).
+- **Main (M3.5, AR view) — Eric (2026-12-16: "I want the model to be an overlay on top of the camera … It shouldn't
+  be a page"):** the mirrored webcam fills the window (cover); the object floats on top of it, fixed in the middle of
+  the view in front of your chest; your fingertip is the cursor, 1:1 with the video, so you touch the object in the
+  air. Look: floating object only, no floor or backdrop, soft shadow + light rim, labels in dark pills (renderer
+  `?overlay=1`). Replaces the page version; mouse mode stays for no camera. Floating top bar (name, object picker,
+  "Use the mouse"), chips bottom-left, faint skeleton over the camera [agent]. Supersedes the corner preview (R3 Q5a).
+- ~~**Main (M1–M3):** renderer scene full window; corner preview; object picker; zoom badge.~~
 - **States:** loading model (spinner + "loading hand model…"), waiting for camera, no hand seen for 3 s (gesture
   cheat-sheet overlay) [agent], tracking, camera denied/missing (fallback banner), low confidence (`low light` chip) [agent].
 
@@ -190,6 +195,8 @@ sub-parts by gesture).
   → no explode; explode then palm on object → no reset; second hand ignored while first is active).
 - **M3 (agent):** end-to-end wiring: disassemble / reassemble / zoom / reset, renderer zoom hook, mouse fallback,
   edge-case states. ✅ a scripted run of all clips produces the expected scene states; Eric does the full loop live.
+- **M3.5 (agent) — Eric (2026-12-16):** the AR view above. ✅ every clip still ends in the right scene state through
+  the overlay; Eric tries it live.
 - **M4 (agent):** 30 s demo video (Eric's real hands, screen recording on his MacBook). ✅ Eric approves the cut.
 - **M5 (agent):** public link. ✅ works in a fresh Chrome profile on another machine; camera-denied path tested.
 
@@ -204,6 +211,7 @@ sub-parts by gesture).
 - Start whole; select highlights + name; part detail when apart — Eric (R2 Q3a)
 - Palm→fist reassembles; auto-turn; no rotate v1 — Eric (R2 Q4a); two-hand turn added — Eric (2026-12-16)
 - Pinch zoom follows movement (squeeze = out) — Eric (2026-12-16)
+- AR view: object over the camera, fixed centre, floating look, replaces the page, own milestone M3.5 — Eric (2026-12-16)
 - Zoom 1×–3×, holds, palm reset — Eric (R2 Q5a)
 - TS interface + clip harness — Eric (R3 Q1a)
 - docs/M<N>.md + walkthrough + 3 questions — Eric (R3 Q2a)

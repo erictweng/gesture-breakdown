@@ -24,16 +24,20 @@ export class RendererBridge {
   onReady: () => void = () => {};
   onChange: () => void = () => {};
   private seq = 0;
+  private readyWaiters: (() => void)[] = [];
+  /** Resolves when the 3D page is up (at once if it already is). */
+  whenReady(): Promise<void> { return this.ready ? Promise.resolve() : new Promise((res) => this.readyWaiters.push(res)); }
   private waiting = new Map<string, (part: string | null) => void>();
 
   constructor(host: HTMLElement) {
     this.frame = document.createElement("iframe");
     this.frame.title = "3D object";
+    this.frame.setAttribute("allowtransparency", "true");
     host.append(this.frame);
     addEventListener("message", (ev) => {
       if (ev.source !== this.frame.contentWindow) return;
       const m = ev.data; if (!m || m.source !== "ar-format") return;
-      if (m.type === "ready") { this.ready = true; this.onReady(); }
+      if (m.type === "ready") { this.ready = true; this.onReady(); for (const w of this.readyWaiters.splice(0)) w(); }
       else if (m.type === "picked" && typeof m.req === "string") {
         const part = m.part ?? null, once = this.waiting.get(m.req);
         if (once) { this.waiting.delete(m.req); once(part); } else this.picked.set(m.req.split("#")[0], { part, inside: !!(m.inside ?? part) });
@@ -48,7 +52,8 @@ export class RendererBridge {
   load(objectId: string, whole = true) {
     this.ready = false; this.picked.clear(); this.together = whole ? 1 : 0; this.moving = false; this.zoom = 1;
     this.hover = { part: null, detail: null };
-    this.frame.src = `/objects/${encodeURIComponent(objectId)}/index.html?live=1${whole ? "&whole=1" : ""}`;
+    // overlay=1: the renderer's see-through mode, drawn over the camera (M3.5)
+    this.frame.src = `/objects/${encodeURIComponent(objectId)}/index.html?live=1&overlay=1${whole ? "&whole=1" : ""}`;
     this.onChange();
   }
   private post(m: object) { if (this.ready) this.frame.contentWindow?.postMessage({ source: "ar-player", ...m }, "*"); }
