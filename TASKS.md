@@ -44,7 +44,8 @@
 - [x] Mouse fallback: camera denied / missing / busy / model failed / `?mouse=1`; click selects, wheel + buttons — agent
 - [x] States: loading model, waiting for camera, cheat-sheet after 3 s without a hand, `low light` chip — agent
 - [x] Smoke: all 12 clips through the real app + renderer end in the expected scene state; fallback paths — agent
-- [ ] Merge the renderer PR, then re-pin `renderer.lock.json` to main — **Eric** merges, agent re-pins
+- [x] Merged renderer #17, re-pinned to main 94158f1 — agent (Eric: "commit push and merge")
 - [ ] Full loop live on the MacBook — **Eric**
 
 ## M4–M5: see SPEC.md (agent)
+- [ ] Smoke flake: "app: clip 06-reassemble" failed 1 run in 3 on 2026-12-16 (gave no reassemble); the same clip's end-state check passed in the same run. Suspect the clip starting before the renderer page is ready — agent
