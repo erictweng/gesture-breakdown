@@ -47,5 +47,19 @@
 - [x] Merged renderer #17, re-pinned to main 94158f1 — agent (Eric: "commit push and merge")
 - [ ] Full loop live on the MacBook — **Eric**
 
+## M3.5: AR view (agent, Eric 2026-12-16)
+- [x] Renderer `?overlay=1` see-through mode (artifact-renderer branch `m17-overlay`) — agent
+- [x] Camera full-window, object on top, fingertip = cursor 1:1 (`coverRect` / `stageRect` mapping + tests) — agent
+- [x] Clips wait for the 3D page before replaying (fixes the clip-06 smoke flake) — agent
+- [x] Two-finger zoom (spread/together) + twist; anchor = selected part; one-hand pinch retired — agent (Eric's call)
+- [x] Renderer: zooming into a part disintegrates the others (dust), tied to the zoom — agent
+- [x] Clip replay feeds every due frame (was: only the latest; flaky on a slow machine) — agent
+- [x] Retire twist-turn; wave flick-spin; ✌️ drag; pinky fine turn (yaw/pitch/roll); reset re-centres — agent (Eric's call)
+- [x] Renderer: tilt / spin / resetPose messages (camera orbit + roll) — agent
+- [ ] Record clips for wave, ✌️ drag, pinky turn on the MacBook — **Eric** (optional; synthetic tests cover them meanwhile)
+- [ ] Record clip 13 (two-finger zoom) on the MacBook — **Eric** (optional; synthetic tests cover it meanwhile)
+- [ ] Merge the renderer PR, re-pin — **Eric** merges, agent re-pins
+- [ ] Try it live: reach out and touch the object — **Eric**
+
 ## M4–M5: see SPEC.md (agent)
-- [ ] Smoke flake: "app: clip 06-reassemble" failed 1 run in 3 on 2026-12-16 (gave no reassemble); the same clip's end-state check passed in the same run. Suspect the clip starting before the renderer page is ready — agent
+- [x] Smoke flake (clip 06 sometimes no reassemble): a replayed clip started before the 3D page was ready; clips now wait for it — agent

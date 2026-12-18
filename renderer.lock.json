@@ -1,5 +1,4 @@
 {
   "repo": "https://github.com/erictweng/artifact-renderer.git",
-  "commit": "94158f182c3dbddbbc1ea7c6c4e9c48435781040",
-  "note": "artifact-renderer main, merge of PR #17 (zoom, inside footprint, rotate)."
+  "commit": "bcab81dc77c43655ae4177529e2641caebf2c3bf"
 }

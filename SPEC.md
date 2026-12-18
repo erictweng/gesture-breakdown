@@ -80,17 +80,71 @@ read as the cursor "teleporting".
    labelled parts — Eric (R3 Q3a).
 4. **Reassemble:** open palm held 0.3 s over the exploded object, then close to fist within 0.6 s → parts glide home
    — Eric (R2 Q4a, R3 Q3a).
-5. **Magnify:** pinch (thumb + index) starts over the object or a part; the zoom follows the gap's movement from the
-   zoom already on screen: spreading zooms in, squeezing zooms out, clamped 1×–3× (at a limit the reference moves
-   with the fingers, so the next squeeze or spread acts at once), anchored on what was under the cursor; zoom holds on
-   release — Eric (2026-12-16: "if I compress with a pinch, then it zooms out and if I expand … it should zoom in";
-   before, a second pinch at 3× could never zoom out). **Reset:** open palm held 1 s
-   *off* the object → back to 1× — Eric (R1 Q4a, R2 Q5a, R3 Q3a).
-5b. **Turn (two hands):** both hands point at the object (both fingertips inside its footprint) for 0.3 s → grabbed;
-   twisting the line between the fingertips like a steering wheel turns the object around its vertical axis
-   (1.5 × the twist) — Eric (2026-12-16: "if left and right cursor are both on the module, I should be able to rotate
-   and turn the module"). The mapping (twist, ×1.5, yaw only) is [agent]. Ends when either hand stops pointing.
-   Mouse mode: drag sideways [agent].
+5c. **Grace for every hold gesture — Eric (2026-12-16: "the item briefly follows my fingers … zooms in and then zooms
+   out just briefly … give the user time to break out of the gesture … applied to every gesture"):**
+   - Zoom, ✌️ drag and pinky turn are shown 0.15 s late. When the gesture ends, whatever hasn't been shown yet is
+     thrown away, so the motion of leaving it (fingers curling, the hand pulling away) is never shown. This replaces
+     the old undo-after-release (0.25 s for zoom, 0.1 s for drag), which showed the exit and then snapped back.
+   - A hand moving faster than 0.9 frame widths/s while grabbed has let go (pulling away), even if its shape still
+     reads as the grab; that hand can't start a new grab until it shows another shape [agent: 0.9].
+   - Caps: drag ≤ 2.5 widths/s, zoom ≤ 4× per second, so a tracking glitch can't fling or jump it.
+   - Discrete gestures (select, fist ⇄ palm, wave, reset, stop) already wait for a held shape, so they are unchanged.
+5a. **One-hand moves — Eric (2026-12-16: "Remove using two fingers to spin the object … wave right to left … clockwise
+   … hold with two fingers out on top of the object, I can move the object around … pinky … rotate it in any axis"):**
+   - **Twist-to-turn is retired.** Two index fingertips on the object only zoom now.
+   - **Brush to spin — Eric (2026-12-16: "brush to spin … spin upwards and downwards too, so I can see every angle.
+     It should rotate from the center"):** an open hand moving across the object (≥ 0.5 frame widths/s and 0.04
+     of the width within 0.16 s, so a palm resting on it doesn't count) turns the OBJECT about its own middle with
+     the hand: sideways = left/right, up/down = tips it over, no limit, so every side including top and bottom can
+     be seen. 4 rad per frame height of hand movement [agent]. Leaving the object while still moving keeps that
+     speed on both axes and friction slows it (fling). Stopping on it, curling the hand, or lowering it out of view
+     doesn't fling (brush turns are shown 0.15 s late like the other hold gestures, so a lowered hand never turns
+     it). A palm on the object must be held still to start palm → fist. Off-object waving no longer does anything.
+   - ~~**Wave = spin (flick):** a quick open-hand swipe anywhere (≥ 0.06 of the frame width sideways within ~0.25 s, at
+     ≥ 0.5 width/s, mostly sideways; the hand only needs to be mostly open, and a few dropped frames mid-swipe are
+     bridged; loosened after Eric's first try found nothing fired — his deliberate sweep peaks at ~1 width/s) spins the object around the vertical; right-to-left = clockwise seen from above
+     (the front follows the hand). Speed = 2 × the hand's speed (rad/s, cap 8), then friction slows it to a stop
+     (time constant 0.9 s) [agent: gain, friction]. One spin per stroke; the swing back within 0.6 s is ignored, so
+     waving back and forth keeps adding speed one way. For 1 s after a wave the palm can't start a fist⇄palm hold
+     or a reset; a reset also needs the palm held *still*.~~ Replaced by brush to spin (Eric, 2026-12-16).
+   - **Palm stops a spin — Eric (2026-12-16):** while it spins, an open palm put up and held still for 0.3 s (on the
+     object or off it) brakes it to a stop in ~0.25 s, keeping the angle it reached. The hand that waved can't stop
+     its own spin just by staying open; it has to show another shape or leave view first [agent]. Fist → palm (take
+     apart) and palm → fist (put together) are unchanged; a palm held on the spinning object stops it and then still
+     counts as the start of palm → fist.
+   - **✌️ on one part (object taken apart) — Eric (2026-12-16):** that part is selected and magnified to 1.5× (or kept,
+     if already more), so every other part turns to dust; then it drags as below. The dust stays after letting go;
+     the parts come back only on zooming out (two-finger squeeze, or the palm reset).
+   - **Zoom less sensitive — Eric (2026-12-16):** the fingertips' distance must change 10% before any zoom, then zoom
+     = start zoom × (distance ratio)^0.6, so doubling the distance gives ≈ 1.5× instead of 2× [agent: 10%, 0.6].
+   - **✌️ drag + spread = zoom — Eric (2026-12-16: "expand their two fingers to expand the item from there, keeping
+     the motion seamless"):** while dragging, opening the V (index and middle tips apart) zooms in and closing it
+     zooms out, from the zoom on screen, at the same time as the drag. The gap must change 15% first, then zoom =
+     start × (gap ratio)^0.6 [agent]. Anchor: the selected part (else the whole object). While either finger is
+     shorter than 92% of how it started (curling to let go) the V doesn't zoom, and below 85% the grab ends — so
+     letting go never reads as a zoom out. Same 0.15 s grace and speed caps as the rest.
+   - **✌️ drag:** index + middle out (ring and pinky curled), fingertips inside the object's footprint for 0.3 s →
+     the object follows the palm (1:1 on screen) until the shape breaks; the last 0.1 s before letting go is undone.
+     Its middle can't leave the window.
+   - **Pinky fine turn:** only the pinky out, its tip on the object for 0.3 s → hand left/right turns it (yaw),
+     up/down tips it (pitch), twisting the wrist on screen rolls it (0.6 × the twist). Slow: 0.9 rad per frame
+     height of movement, i.e. a move of 10% of the width ≈ 9° [agent: gains]. The front follows the hand.
+   - **Reset** (palm held still 1 s off the object, or the mouse Reset button): 1×, back in the middle, starting angle,
+     spin stopped — Eric (2026-12-16).
+   - The ring around the cursor fills during the 0.3 s grab; the chip says "moving" / "fine turn" / "zoom grab".
+5. **Magnify + turn (two hands) — Eric (2026-12-16: "two fingers need to make contact on the object and spread
+   apart creates the zoom … to zoom out, both fingers need to pinch inwards … this is to replace our current features
+   … pinching is a little buggy"):** both index fingertips inside the object's footprint for 0.3 s → grabbed. While
+   grabbed, the distance between them is the zoom (from the zoom on screen; spread = in, together = out, 1×–3×; at a
+   limit the reference moves with the fingers). ~~Twisting the line between them turns the object~~ (retired 2026-12-16, see 5a). Ends when either finger stops pointing; the zoom holds
+   (from 0.25 s before the release). Two fingertips on the object never select. **Reset:** open palm held 1 s *off*
+   the object → back to 1×.
+   - **Anchor:** the part selected first by pointing; with nothing selected (or the object whole) the whole object.
+   - **Disintegrate — Eric (2026-12-16):** zooming into a selected part turns every other part to dust ("like
+     Avengers: Endgame"), tied to the zoom: they crumble as you zoom in, fully gone by 1.5×, and rebuild as you zoom
+     out (scrubbable). Dust can't be touched (picks ignore parts more than half gone). Renderer: noise-burn shader on
+     the parts + drifting dust points, `dataset.dissolve` [agent: look].
+   - ~~One-hand thumb–index pinch zoom~~ retired (Eric, 2026-12-16). Clips 09 and 11 now prove it no longer zooms.
 6. **Switch object** [agent]: on-screen object picker (mouse / keyboard ←→). Gesture switching is v2.
 7. **No camera / permission denied:** short message + mouse fallback (click selects, buttons take apart / put together
    / zoom) — Eric (R4 Q5a).
@@ -139,8 +193,13 @@ No persistent data. In-memory only: per-hand track (id, last landmarks, gesture,
 (landmarks only, no video) + `<name>.expect.json` (expected commands with time windows) [agent].
 
 ## Screens & states
-- **Main:** renderer scene full window; custom cursor per hand (ring fills during the 0.3 s dwell); corner preview
-  (mirrored camera, skeleton, gesture name, `hand lost` chip) — Eric (R3 Q5a); object picker; zoom badge (`1.8×`).
+- **Main (M3.5, AR view) — Eric (2026-12-16: "I want the model to be an overlay on top of the camera … It shouldn't
+  be a page"):** the mirrored webcam fills the window (cover); the object floats on top of it, fixed in the middle of
+  the view in front of your chest; your fingertip is the cursor, 1:1 with the video, so you touch the object in the
+  air. Look: floating object only, no floor or backdrop, soft shadow + light rim, labels in dark pills (renderer
+  `?overlay=1`). Replaces the page version; mouse mode stays for no camera. Floating top bar (name, object picker,
+  "Use the mouse"), chips bottom-left, faint skeleton over the camera [agent]. Supersedes the corner preview (R3 Q5a).
+- ~~**Main (M1–M3):** renderer scene full window; corner preview; object picker; zoom badge.~~
 - **States:** loading model (spinner + "loading hand model…"), waiting for camera, no hand seen for 3 s (gesture
   cheat-sheet overlay) [agent], tracking, camera denied/missing (fallback banner), low confidence (`low light` chip) [agent].
 
@@ -190,6 +249,8 @@ sub-parts by gesture).
   → no explode; explode then palm on object → no reset; second hand ignored while first is active).
 - **M3 (agent):** end-to-end wiring: disassemble / reassemble / zoom / reset, renderer zoom hook, mouse fallback,
   edge-case states. ✅ a scripted run of all clips produces the expected scene states; Eric does the full loop live.
+- **M3.5 (agent) — Eric (2026-12-16):** the AR view above. ✅ every clip still ends in the right scene state through
+  the overlay; Eric tries it live.
 - **M4 (agent):** 30 s demo video (Eric's real hands, screen recording on his MacBook). ✅ Eric approves the cut.
 - **M5 (agent):** public link. ✅ works in a fresh Chrome profile on another machine; camera-denied path tested.
 
@@ -204,6 +265,11 @@ sub-parts by gesture).
 - Start whole; select highlights + name; part detail when apart — Eric (R2 Q3a)
 - Palm→fist reassembles; auto-turn; no rotate v1 — Eric (R2 Q4a); two-hand turn added — Eric (2026-12-16)
 - Pinch zoom follows movement (squeeze = out) — Eric (2026-12-16)
+- AR view: object over the camera, fixed centre, floating look, replaces the page, own milestone M3.5 — Eric (2026-12-16)
+- Twist-turn retired; wave = flick spin; ✌️ = drag; pinky = fine turn on any axis; palm reset also re-centres and
+  re-angles — Eric (2026-12-16)
+- Zoom = two index fingertips (spread/together), twist still turns (twist since retired); anchor = selected part; others disintegrate, tied
+  to the zoom (gone by 1.5×); one-hand pinch retired — Eric (2026-12-16)
 - Zoom 1×–3×, holds, palm reset — Eric (R2 Q5a)
 - TS interface + clip harness — Eric (R3 Q1a)
 - docs/M<N>.md + walkthrough + 3 questions — Eric (R3 Q2a)

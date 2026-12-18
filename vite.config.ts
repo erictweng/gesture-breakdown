@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from "vite";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -39,6 +40,8 @@ function clipStore(): Plugin {
 }
 
 export default defineConfig({
+  // only this repo's tests (not the renderer checkout in .renderer/, which has its own runner)
+  test: { include: ["test/**/*.test.ts"] },
   plugins: [clipStore()],
   server: {
     // Eric opens it from his MacBook through Tailscale HTTPS (the camera needs a secure origin).

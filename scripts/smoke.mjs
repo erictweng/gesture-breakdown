@@ -6,7 +6,7 @@ import { existsSync, readFileSync, mkdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import puppeteer from "puppeteer-core";
 
-const PORT = 4611, BASE = `http://127.0.0.1:${PORT}`;
+const PORT = Number(process.env.SMOKE_PORT) || 4611, BASE = `http://127.0.0.1:${PORT}`;
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const Y4M = resolve(".smoke/hands.y4m"), CLIPS = resolve(".smoke/clips");
 if (!existsSync(Y4M)) { console.error("missing .smoke/hands.y4m (see docs/M0.md → smoke test)"); process.exit(1); }
@@ -82,6 +82,7 @@ try {
     // selected) is worked out from the clip's own expectations in src/clips/script.ts, then read back from the renderer.
     const CLIPS_SPEC = await page.evaluate(async () => (await import("/src/clips/script.ts")).CLIPS);
     for (const spec of CLIPS_SPEC) {
+      if (!existsSync(`test/clips/${spec.name}.json`)) { console.log(`skip ${spec.name}: not recorded yet`); continue; }
       const zoomClip = spec.expect.commands.includes("zoom");
       // start zoomed in where a reset (or no reset) must show. Clip 03 too: Eric aimed at the recording box, which is
       // wider than the real Game Boy, and his finger sat left of it (stage x ≈ 0.30; the object spans ≈ 0.38–0.62 at
@@ -111,6 +112,135 @@ try {
       why.length ? fail(`app end state, clip ${spec.name}: ${why.join("; ")}`)
         : pass(`app end state, clip ${spec.name}: ${together ? "whole" : "apart"}, zoom ${g.zoom}×${zoomClip ? ` (peak ${peak}×)` : ""}, ${selected ? "selected " + g.selected : "nothing selected"}`);
       if (spec.name === "09-zoom") await page.screenshot({ path: ".smoke/app-zoom.png" });
+    }
+    // two-hand zoom into a selected part: the other parts disintegrate (made-up clip from a real recorded point hand)
+    {
+      const POINT = JSON.parse(readFileSync("test/clips/01-point-select.json", "utf8")).frames.find((f) => f.t >= 1200 && f.hands.length).hands[0];
+      const hand = (x, y, id) => { const tip = POINT.landmarks[8], m = id === 1 ? -1 : 1;
+        return { ...POINT, id, landmarks: POINT.landmarks.map((p) => ({ x: x + (p.x - tip.x) * m, y: p.y + y - tip.y, z: p.z })) }; };
+      const p5 = await browser.newPage(); await p5.setViewport({ width: 1280, height: 860 });
+      p5.on("pageerror", (e) => errors.push(String(e)));
+      // 1) find a part on screen and where it is in camera coordinates
+      await p5.goto(BASE + "/?apart=1&mouse=1", { waitUntil: "load" });
+      await p5.waitForFunction(() => document.querySelector("#frame-host iframe")?.contentDocument?.documentElement?.dataset.together === "0", { timeout: 60000 });
+      await new Promise((r) => setTimeout(r, 800));
+      const spot = await p5.evaluate(async () => {
+        for (let k = 0; k < 40; k++) { const x = 0.35 + (k % 8) * 0.04, y = 0.3 + Math.floor(k / 8) * 0.08, part = await window.__gb.probe(x, y);
+          if (part && part !== "object" && await window.__gb.probe(x + 0.03, y) === part) return { part, cam: window.__gb.stageToCamera(x, y) }; }
+        return null; });
+      if (!spot) fail("two-hand zoom: no part found to aim at");
+      else {
+        const { x, y } = spot.cam, frames = [];
+        for (let t = 0; t <= 3400; t += 16) {
+          const hands = [];
+          if (t >= 100) hands.push(hand(x, y, 0));                                                     // point at the part: select
+          if (t >= 1000) hands.push(hand(x + Math.min(0.12, 0.04 + 0.08 * Math.max(0, t - 1500) / 1000), y, 1));   // second finger, then spread ×3
+          frames.push({ t, hands });
+        }
+        await p5.evaluateOnNewDocument((c) => { window.__injectClip = c; }, { name: "injected", fps: 60, video: { width: 1280, height: 720 }, frames });
+        await p5.goto(BASE + "/?clip=injected&apart=1", { waitUntil: "load" });
+        await p5.waitForFunction(() => window.__gb?.clipDone || window.__gb?.state === "error", { timeout: 90000 });
+        await new Promise((r) => setTimeout(r, 1000));
+        const g = await p5.evaluate(() => ({ sel: window.__gb.selected, zoom: window.__gb.zoom, ev: window.__gb.events.map((e) => e.type),
+          dis: document.querySelector("#frame-host iframe").contentDocument.documentElement.dataset.dissolve }));
+        await p5.screenshot({ path: ".smoke/app-dust.png" });
+        g.sel === spot.part && g.zoom >= 1.5 && g.dis === "1.00"
+          ? pass(`two-hand zoom on "${spot.part}" → ${g.zoom}×, the other parts are dust (dissolve ${g.dis})`)
+          : fail(`two-hand zoom: ${JSON.stringify({ want: spot.part, ...g, ev: [...new Set(g.ev)] })}`);
+      }
+      await p5.close();
+    }
+    // the one-hand gestures (Eric 2026-12-16), through the real app: ✌️ drag, pinky fine turn, wave spin, palm reset
+    {
+      const P = JSON.parse(readFileSync("test/clips/01-point-select.json", "utf8")).frames.find((f) => f.t >= 1200 && f.hands.length).hands[0];
+      const isPalm = (l) => { const s = Math.hypot(l[0].x - l[9].x, l[0].y - l[9].y); return [8, 12, 16, 20].every((i) => Math.hypot(l[i].x - l[0].x, l[i].y - l[0].y) / s >= 1.35); };
+      const PALM = JSON.parse(readFileSync("test/clips/04-disassemble.json", "utf8")).frames.flatMap((f) => f.hands).find((h) => isPalm(h.landmarks));
+      const ch = { index: [5, 6, 7, 8], middle: [9, 10, 11, 12], pinky: [17, 18, 19, 20] };
+      const copy = (l, from, to, k = 1) => to.forEach((j, n) => { if (n) l[j] = { x: l[to[0]].x + (l[from[n]].x - l[from[0]].x) * k, y: l[to[0]].y + (l[from[n]].y - l[from[0]].y) * k, z: l[j].z }; });
+      const V = P.landmarks.map((p) => ({ ...p })); copy(V, ch.index, ch.middle);
+      const K = P.landmarks.map((p) => ({ ...p })), S = K.map((p) => ({ ...p })); copy(K, ch.middle, ch.index); copy(S, ch.index, ch.pinky, 0.85); ch.pinky.forEach((j) => (K[j] = S[j]));
+      const pc = (l) => { const i = [0, 5, 9, 13, 17]; return { x: i.reduce((s, k) => s + l[k].x, 0) / 5, y: i.reduce((s, k) => s + l[k].y, 0) / 5 }; };
+      // `tip`: put that landmark (or the middle of two) at (x, y) instead of the palm centre
+      const at = (l, x, y, tip) => { const c = tip ? { x: tip.reduce((s, i) => s + l[i].x, 0) / tip.length, y: tip.reduce((s, i) => s + l[i].y, 0) / tip.length } : pc(l); return { ...P, id: 0, landmarks: l.map((p) => ({ x: x + p.x - c.x, y: y + p.y - c.y, z: p.z })) }; };
+      const p6 = await browser.newPage(); await p6.setViewport({ width: 1280, height: 860 });
+      p6.on("pageerror", (e) => errors.push(String(e)));
+      await p6.goto(BASE + "/?mouse=1", { waitUntil: "load" });
+      await p6.waitForFunction(() => document.querySelector("#frame-host iframe")?.contentDocument?.documentElement?.dataset.together === "1", { timeout: 60000 });
+      await new Promise((r) => setTimeout(r, 800));
+      const mid = await p6.evaluate(() => window.__gb.stageToCamera(0.5, 0.5)), off = await p6.evaluate(() => window.__gb.stageToCamera(0.5, 0.02));
+      const frames = [], add = (t0, ms, fn) => { for (let e = 0; e < ms; e += 16) frames.push({ t: t0 + e, hands: fn(e / ms) }); return t0 + ms; };
+      let t = 100;
+      const VT = [8, 12], KT = [20];
+      t = add(t, 500, () => [at(V, mid.x, mid.y, VT)]);                                    // ✌️ fingertips on it: grab
+      t = add(t, 700, (k) => [at(V, mid.x - 0.15 * k, mid.y, VT)]);                       // drag left
+      t = add(t, 300, () => [at(V, mid.x - 0.15, mid.y, VT)]);
+      t = add(t, 700, () => []);
+      t = add(t, 500, () => [at(K, mid.x - 0.15, mid.y, KT)]);                            // pinky tip on it (it moved): grab
+      t = add(t, 600, (k) => [at(K, mid.x - 0.15, mid.y + 0.12 * k, KT)]);                // down: tip
+      t = add(t, 300, () => [at(K, mid.x - 0.15, mid.y + 0.12, KT)]);
+      t = add(t, 700, () => []);
+      // brush: an open hand sweeps right → left across the (moved) object and off it: it turns, then keeps spinning
+      t = add(t, 150, () => [at(PALM.landmarks, mid.x + 0.02, mid.y + 0.05)]);
+      t = add(t, 400, (k) => [at(PALM.landmarks, mid.x + 0.02 - 0.5 * k, mid.y + 0.05)]);
+      t = add(t, 700, () => []);                                                           // hand gone (forgotten)
+      t = add(t, 600, () => [at(PALM.landmarks, 0.12, off.y)]);                            // palm up while spinning: stop
+      t = add(t, 700, () => []);
+      const tReset = t; t = add(t, 1700, () => [at(PALM.landmarks, 0.12, off.y)]);       // palm still off it, 1.7 s: reset
+      // read the state mid-clip (before the reset) and at the end
+      await p6.evaluateOnNewDocument((c, tReset) => { window.__injectClip = c; window.__tReset = tReset; }, { name: "injected", fps: 60, video: { width: 1280, height: 720 }, frames }, tReset);
+      await p6.goto(BASE + "/?clip=injected&trace=1", { waitUntil: "load" });
+      // peaks while it plays (the reset at the end puts everything back)
+      await p6.evaluate(() => { const pk = (window.__peak = { offX: 0, pitch: 0, spin: 0 });
+        setInterval(() => { const d = document.querySelector("#frame-host iframe")?.contentDocument?.documentElement?.dataset; if (!d) return;
+          const ev = window.__gb.events.map((e) => e.type);
+          if (ev.includes("stopSpin") && !ev.includes("zoomReset") && d.spin === "0.00" && pk.stoppedYaw == null) pk.stoppedYaw = Number(d.spun);
+          pk.offX = Math.min(pk.offX, window.__gb.offset.x); pk.pitch = Math.max(pk.pitch, Number(d.pitch) || 0); pk.spin = Math.max(pk.spin, Math.abs(Number(d.spin) || 0)); }, 30); });
+      await p6.waitForFunction(() => window.__gb?.spins > 0 || window.__gb?.clipDone, { timeout: 90000 });
+      if (await p6.evaluate(() => window.__gb.spins > 0)) { await new Promise((r) => setTimeout(r, 300)); await p6.screenshot({ path: ".smoke/app-moved.png" }); }
+      await p6.waitForFunction(() => window.__gb?.clipDone, { timeout: 90000 });
+      await new Promise((r) => setTimeout(r, 900));
+      const end = await p6.evaluate(() => ({ ...document.querySelector("#frame-host iframe").contentDocument.documentElement.dataset, off: window.__gb.offset, ev: window.__gb.events.map((e) => e.type),
+        trace: [...new Set(window.__trace.map((r) => r.h.replace(/@.*/, "")))] }));
+      const pk = await p6.evaluate(() => window.__peak), mid1 = { off: { x: pk.offX }, pitch: pk.pitch, spin: pk.spin, yaw: "" };
+      const okMid = mid1.off.x < -0.05 && mid1.pitch > 0.05 && mid1.spin > 0.5 && pk.stoppedYaw != null && Math.abs(pk.stoppedYaw) > 0.3;
+      const okEnd = end.off.x === 0 && end.off.y === 0 && end.yaw === "0.000" && end.pitch === "0.000" && end.spin === "0.00" && end.turn === "0.000";
+      okMid && okEnd
+        ? pass(`one-hand gestures: ✌️ moved it ${mid1.off.x.toFixed(2)} of the width, pinky tipped it ${mid1.pitch.toFixed(2)} rad, a brush spun it (${mid1.spin.toFixed(1)} rad/s), a palm stopped it at ${pk.stoppedYaw.toFixed(2)} rad; palm reset put it all back`)
+        : fail(`one-hand gestures: ${JSON.stringify({ mid: { off: mid1.off, pitch: mid1.pitch, spin: mid1.spin, stoppedYaw: pk.stoppedYaw }, end: { off: end.off, yaw: end.yaw, pitch: end.pitch, spin: end.spin }, ev: [...new Set(end.ev)], shapes: end.trace })}`);
+      await p6.close();
+    }
+    // ✌️ on one part of the taken-apart object: it's selected, magnified 1.5×, the rest is dust, and it drags; the dust
+    // stays after letting go (Eric 2026-12-16)
+    {
+      const P = JSON.parse(readFileSync("test/clips/01-point-select.json", "utf8")).frames.find((f) => f.t >= 1200 && f.hands.length).hands[0];
+      const V = P.landmarks.map((p) => ({ ...p })); [9, 10, 11, 12].forEach((j, n) => { if (n) V[j] = { x: V[9].x + V[[5, 6, 7, 8][n]].x - V[5].x, y: V[9].y + V[[5, 6, 7, 8][n]].y - V[5].y, z: V[j].z }; });
+      const at = (x, y) => { const cx = (V[8].x + V[12].x) / 2, cy = (V[8].y + V[12].y) / 2; return { ...P, id: 0, landmarks: V.map((p) => ({ x: x + p.x - cx, y: y + p.y - cy, z: p.z })) }; };
+      const p7 = await browser.newPage(); await p7.setViewport({ width: 1280, height: 860 });
+      p7.on("pageerror", (e) => errors.push(String(e)));
+      await p7.goto(BASE + "/?apart=1&mouse=1", { waitUntil: "load" });
+      await p7.waitForFunction(() => document.querySelector("#frame-host iframe")?.contentDocument?.documentElement?.dataset.together === "0", { timeout: 60000 });
+      await new Promise((r) => setTimeout(r, 800));
+      const spot = await p7.evaluate(async () => {
+        for (let k = 0; k < 40; k++) { const x = 0.35 + (k % 8) * 0.04, y = 0.3 + Math.floor(k / 8) * 0.08, part = await window.__gb.probe(x, y);
+          if (part && part !== "object" && await window.__gb.probe(x + 0.03, y) === part) return { part, cam: window.__gb.stageToCamera(x, y) }; }
+        return null; });
+      if (!spot) fail("✌️ focus: no part found");
+      else {
+        const frames = []; let t = 100;
+        for (let e = 0; e < 1300; e += 16) frames.push({ t: t + e, hands: [at(spot.cam.x - (e > 600 ? 0.08 * Math.min(1, (e - 600) / 500) : 0), spot.cam.y)] });
+        t += 1300; for (let e = 0; e < 800; e += 16) frames.push({ t: t + e, hands: [] });
+        await p7.evaluateOnNewDocument((c) => { window.__injectClip = c; }, { name: "injected", fps: 60, video: { width: 1280, height: 720 }, frames });
+        await p7.goto(BASE + "/?clip=injected&apart=1", { waitUntil: "load" });
+        await p7.waitForFunction(() => window.__gb?.clipDone || window.__gb?.state === "error", { timeout: 90000 });
+        await new Promise((r) => setTimeout(r, 1000));
+        const g = await p7.evaluate(() => ({ sel: window.__gb.selected, zoom: window.__gb.zoom, off: window.__gb.offset.x,
+          dis: document.querySelector("#frame-host iframe").contentDocument.documentElement.dataset.dissolve, ev: window.__gb.events.map((e) => e.type) }));
+        await p7.screenshot({ path: ".smoke/app-focus.png" });
+        g.sel === spot.part && g.zoom === 1.5 && g.dis === "1.00" && g.off < -0.03
+          ? pass(`✌️ on "${spot.part}" (apart): selected, ${g.zoom}×, the rest is dust (${g.dis}) and stays dust after letting go; dragged ${g.off.toFixed(2)}`)
+          : fail(`✌️ focus: ${JSON.stringify({ want: spot.part, ...g, ev: [...new Set(g.ev)] })}`);
+      }
+      await p7.close();
     }
     // the cheat-sheet: 3 s after the last hand (the clip above has ended)
     await page.waitForFunction(() => window.__gb.cheat, { timeout: 5000 }).then(() => pass("app: gesture cheat-sheet shows after 3 s with no hand"), () => fail("app: cheat-sheet never showed"));
