@@ -62,7 +62,8 @@ export const SHAPE = {
   brushStart: 0.5,    // ...an open hand on the object moving at least this fast (frame widths/s) starts brushing: above
                       // the 0.2–0.4 widths/s a palm drifts in the recorded clips while just being held there
   brushDist: 0.04,    // ...and at least this far (frame widths) in the last 0.16 s
-  brushStill: 0.05,   // ...slower than this for 0.25 s: stopped on it (lets go without a fling)
+  brushStill: 0.15,   // ...slower than this for 0.25 s: stopped on it (lets go without a fling). A held palm jitters at
+                      // ~0.05–0.1 widths/s in the real clips, so 0.05 never let go (clip 10 in the app: no reset)
   flingMin: 0.3,      // ...leaving the object faster than this keeps it spinning
   waveOpen: 1.3,      // ...with the hand at least this open (a blurred palm often isn't labelled open_palm)
   waveMax: 8,         // ...spin speed cap (rad/s)

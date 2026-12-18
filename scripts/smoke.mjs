@@ -6,7 +6,7 @@ import { existsSync, readFileSync, mkdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import puppeteer from "puppeteer-core";
 
-const PORT = 4611, BASE = `http://127.0.0.1:${PORT}`;
+const PORT = Number(process.env.SMOKE_PORT) || 4611, BASE = `http://127.0.0.1:${PORT}`;
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const Y4M = resolve(".smoke/hands.y4m"), CLIPS = resolve(".smoke/clips");
 if (!existsSync(Y4M)) { console.error("missing .smoke/hands.y4m (see docs/M0.md → smoke test)"); process.exit(1); }
